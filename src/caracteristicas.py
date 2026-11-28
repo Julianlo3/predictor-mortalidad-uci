@@ -2,15 +2,15 @@
 
 Es una copia fiel de la Fase 3 V6 del proyecto (notebook «Fase 3 - Preparacion de datosV6»): mismos límites
 fisiológicos, mismas agregaciones, mismas ventanas de 12 h, mismas 10 medidas de antropy y mismos indicadores
-de dato faltante. Aquí solo se usa para generar los pacientes sintéticos de ejemplo (scripts/generar_ejemplos.py);
-la aplicación no lo importa, por eso antropy no está en requirements.txt.
+de dato faltante. La aplicación lo usa cuando se cargan series por hora, y también genera los pacientes sintéticos
+de ejemplo (scripts/generar_ejemplos.py). Aplicado al CSV original completo, con la partición de la Fase 3, reproduce
+las métricas de prueba del modelo (ver tests/test_app.py).
 
 Entrada: un DataFrame con las columnas del archivo original de MIMIC-III
 (icustay, hours, signos vitales, age, gender, weight), una fila por momento de registro.
 """
 import warnings
 
-import antropy as ant
 import numpy as np
 import pandas as pd
 
@@ -59,6 +59,8 @@ MIN_PUNTOS = 20
 
 
 def _complexity_measures(x):
+    import antropy as ant  # se importa aquí porque tarda (numba): así la app abre rápido
+
     hjorth = ant.hjorth_params(x)
     return [
         ant.perm_entropy(x, normalize=True),

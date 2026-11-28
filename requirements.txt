@@ -8,3 +8,8 @@ joblib==1.6.0
 numpy==2.4.6
 scipy==1.15.3
 pandas==2.3.3
+
+# Cálculo de las 158 variables a partir de series por hora (medidas de complejidad de la Fase 3)
+antropy==0.2.3
+numba==0.68.1
+llvmlite==0.50.0
