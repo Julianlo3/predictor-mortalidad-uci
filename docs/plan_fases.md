@@ -1,0 +1,107 @@
+# Plan de implementación por fases — `predictor-mortalidad-uci`
+
+> Hoja de ruta paso a paso para refactorizar, completar y validar la aplicación en Streamlit bajo el enfoque unificado de **variables clínicas originales por hora**.
+> **Regla de trabajo:** no se avanza a la siguiente fase sin validar la actual. Al completar y validar cada fase se realiza un **commit** limpio en Git.
+
+---
+
+## Estado general
+
+| Fase | Nombre | Estado | Commit |
+|---|---|---|---|
+| **Fase 0** | Documentación base, contexto del dataset y auditoría arquitectónica | ✅ Completada | `e76710e` |
+| **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | Commit Fase 1 |
+| **Fase 2** | Resultados, detalle del paciente y umbrales *(parcialmente adelantada en Fase 1)* | 🔄 Siguiente | — |
+| **Fase 3** | Explicabilidad por paciente | ⏳ Pendiente | — |
+| **Fase 4** | Exportación y reporte clínico (CSV / PDF) | ⏳ Pendiente | — |
+| **Fase 5** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
+
+---
+
+## Decisiones arquitectónicas cerradas (Fase 0 / Fase 1)
+
+1. **Dos únicos modos de entrada**, ambos centrados exclusivamente en las **variables clínicas originales** (el sistema calcula las 158 variables del modelo automáticamente tras la carga):
+   - **Ingreso manual (formulario):** multipaciente (guardar, agregar más, editar y eliminar), con datos demográficos arriba (`icustay`, `age`, `gender`, `weight`) + **tabla editable por hora** (`st.data_editor`, 5 filas guía vacías, mínimo 3 registros temporales distintos, encabezados claros en español, tooltips, guía clínica de rangos normales y nulos permitidos).
+   - **Cargar archivo CSV:** archivo `.csv` con una fila por momento de registro en el formato exacto del dataset original (plantilla con las **18 columnas originales** encabezadas por `icustay`).
+2. **Se eliminó el modo de carga de CSV de 158 variables ya calculadas** (junto con `src/validacion.py`, `data/plantilla_entrada.csv` y `data/ejemplo_pacientes_sinteticos.csv`).
+3. **Formato de archivo admitido:** únicamente **`.csv`** (sin `.xlsx`).
+4. **Edad mayor a 90 años (`age > 90`):** se **trunca automáticamente a `90`** (igual que en MIMIC-III) con aviso informativo.
+5. **Columnas del dataset original no usadas por el modelo (`day`, `height`, `mortality` y otras extra):** se **aceptan sin error**, se descartan antes del modelado y se muestra un **aviso explícito** indicando que no se tendrán en cuenta.
+
+---
+
+## Fase 0 — Documentación base, contexto del dataset y auditoría (`e76710e`)
+- [x] Crear `docs/contexto_variables.md` con las 18 variables originales, reglas de limpieza y mapeo a las 158 features.
+- [x] Documentar en `docs/plan_fases.md` el enfoque unificado y la auditoría de falencias a corregir.
+- [x] Validar Fase 0 y realizar commit (`e76710e`).
+
+---
+
+## Fase 1 — Refactor unificado de entrada (Formulario horario multipaciente + CSV original)
+**Objetivo:** reconstruir toda la capa de entrada, pipeline y estructura modular de la interfaz alrededor del flujo único de variables originales por hora.
+
+### Cambios completados y validados
+- [x] Entorno `.venv` sincronizado con `requirements.txt` (`antropy==0.2.3`, `numba==0.68.1`, `llvmlite==0.50.0`) + `pytest`.
+- [x] `src/caracteristicas.py`: corregido `_cargar_antropy()` fuera del `try/except` para no silenciar `ModuleNotFoundError`, conservando paridad exacta con Fase 3 V6.
+- [x] `src/modelo.py`: incorporado chequeo interno de contrato `verificar_matriz_modelo()` (reemplazando `src/validacion.py`).
+- [x] `src/series.py`:
+  - `icustay` como columna principal (también acepta `id_paciente`, `id` o sin ID para 1 paciente) con normalización de flotantes (`282372.0 → 282372`).
+  - `leer_csv_series()` detecta desalineación entre columnas del encabezado y filas del CSV.
+  - Aviso explícito para `day`, `height`, `mortality` y otras columnas extra.
+  - Truncamiento `age > 90 → 90` con aviso; rechazo de `age <= 0`, infinitos y archivos pre-agregados; aviso para `age < 15`.
+  - Aviso antes de descartar `systolic BP < diastolic BP` y valores fuera de rango fisiológico.
+- [x] `src/formulario.py`: reescrito desde cero con tabla horaria editable (5 filas guía, mínimo 3 momentos distintos, nulos permitidos, encabezados en español + guía clínica + enteros en Glasgow) y **gestión multipaciente** (agregar, listar, volver a editar, renombrar, eliminar y evaluar juntos).
+- [x] `app.py` + `src/ui/` (`comunes.py`, `evaluar.py`, `detalle.py`, `sobre_modelo.py`): interfaz separada por módulos con los 2 modos unificados.
+- [x] `data/` y `scripts/generar_ejemplos.py`: eliminados `src/validacion.py`, `data/plantilla_entrada.csv` y `data/ejemplo_pacientes_sinteticos.csv`; plantilla actualizada con las **18 columnas exactas del dataset original**.
+- [x] `tests/test_app.py` y `tests/test_entradas.py`: **25/25 pruebas aprobadas**, incluyendo regresión exacta de las 12 probabilidades sintéticas.
+
+### Elementos de Fase 2 adelantados durante este refactor
+- [x] Selección segura por posición en `src/ui/detalle.py` (`pred.iloc[pos]`) para evitar caídas por índices duplicados.
+- [x] Eliminación de avisos obsoletos de `shock_index` aproximado por formulario en `src/ui/detalle.py`.
+
+---
+
+## Fase 2 — Resultados, detalle del paciente y umbrales
+**Objetivo:** pulir la vista de resultados y el detalle individual para dar trazabilidad clínica clara por paciente.
+
+### Pendiente por implementar en esta fase
+- [ ] Mostrar en *Detalle de un paciente* contexto individual útil: número de registros horarios usados en 48 h, aviso específico si tuvo `< 20` registros (sin medidas de complejidad `antropy`) y aviso si la edad fue truncada a 90 años (o si es `< 15` años).
+- [ ] Revisar y validar la tabla de resultados y el detalle en pantallas amplias y angostas (incluyendo casos con varios pacientes, datos muy incompletos y sin Glasgow).
+- [ ] Añadir pruebas de soporte para la lógica de resumen/contexto del detalle.
+
+**Criterio de validación:** pruebas automatizadas en verde y revisión visual en Streamlit → **commit de Fase 2**.
+
+---
+
+## Fase 3 — Explicabilidad por paciente
+**Objetivo:** definir e implementar la estrategia definitiva de explicabilidad individual.
+
+### Decisión a cerrar al iniciar la fase
+- **Opción A (`shap.TreeExplainer`):** explicabilidad individual sobre el `HistGradientBoostingClassifier` interno (con nota técnica sobre calibración sigmoide; `numba`/`llvmlite` ya forman parte del stack).
+- **Opción B (clínica nativa con `plotly`):** mejorar la comparación visual de variables clave del paciente frente a rangos fisiológicos UCI.
+- **Combinada (A + B):** factores locales que aumentan/reducen el riesgo del paciente + tabla de referencia clínica.
+
+**Criterio de validación:** tiempos de cálculo verificados, coherencia clínica/matemática y pruebas unitarias → **commit de Fase 3**.
+
+---
+
+## Fase 4 — Exportación y reporte clínico (CSV / PDF)
+**Objetivo:** completar las opciones de descarga definidas en `preguntas_fase2.md`.
+
+### Decisión a cerrar al iniciar la fase
+- Mantener descarga de resultados en **CSV** y definir si se añade informe clínico individual en **PDF** (`fpdf2`).
+- En caso afirmativo, incluir: identificación (`icustay`), probabilidad, nivel de riesgo, alerta, variables clave, explicabilidad (Fase 3), origen y aviso académico.
+
+**Criterio de validación:** generación y descarga verificadas en casos completos y con datos faltantes → **commit de Fase 4**.
+
+---
+
+## Fase 5 — Validación integral, documentación final y despliegue
+**Objetivo:** dejar el repositorio listo para entrega académica y despliegue en Streamlit Community Cloud.
+
+- Actualizar `README.md` al nuevo flujo de 2 modos y cerrar `preguntas_fase2.md`.
+- Verificar instalación limpia desde `requirements.txt` en Python 3.12.
+- Ejecutar suite completa de pruebas (`python -m pytest -v`) y recorrido integral de la app.
+- Verificar despliegue en Streamlit Community Cloud.
+
+**Criterio de validación:** 100 % de pruebas aprobadas, documentación sincronizada y app validada → **commit de Fase 5**.
