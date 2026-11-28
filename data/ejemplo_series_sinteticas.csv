@@ -1,4 +1,4 @@
-id_paciente,hours,diastolic BP,glasgow coma scale,glucose,heart rate,mean BP,oxygen saturation,respiratory rate,systolic BP,temperature,age,gender,pH,weight
+icustay,hours,diastolic BP,glasgow coma scale,glucose,heart rate,mean BP,oxygen saturation,respiratory rate,systolic BP,temperature,age,gender,pH,weight
 SINT-01,0.14,65.8,,,82.19,85.79,97.97,17.95,125.76,,48.7,2,,61.6
 SINT-01,0.2,,,165.76,,,,,,,48.7,2,,
 SINT-01,1.03,63.97,,,91.44,80.94,97.33,21.23,114.88,,48.7,2,,

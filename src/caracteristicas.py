@@ -58,9 +58,14 @@ NOMBRES_MEDIDAS = ["perm_ent", "spec_ent", "svd_ent", "hjorth_mob", "hjorth_comp
 MIN_PUNTOS = 20
 
 
-def _complexity_measures(x):
-    import antropy as ant  # se importa aquí porque tarda (numba): así la app abre rápido
+def _cargar_antropy():
+    """Importa antropy bajo demanda para no frenar el arranque de la app, sin silenciar su ausencia."""
+    import antropy as ant
 
+    return ant
+
+
+def _complexity_measures(x, ant):
     hjorth = ant.hjorth_params(x)
     return [
         ant.perm_entropy(x, normalize=True),
@@ -76,11 +81,11 @@ def _complexity_measures(x):
     ]
 
 
-def _complejidad_segura(x):
+def _complejidad_segura(x, ant):
     if len(x) < MIN_PUNTOS or np.ptp(x) == 0:
         return [np.nan] * len(NOMBRES_MEDIDAS)
     try:
-        return [v if np.isfinite(v) else np.nan for v in _complexity_measures(x)]
+        return [v if np.isfinite(v) else np.nan for v in _complexity_measures(x, ant)]
     except Exception:
         return [np.nan] * len(NOMBRES_MEDIDAS)
 
@@ -122,14 +127,15 @@ def construir_variables(data: pd.DataFrame) -> pd.DataFrame:
     ventanas["gcs_ultimo"] = data.groupby("icustay")["glasgow coma scale"].last()
     estancias = estancias.merge(ventanas, left_on="icustay", right_index=True, how="left")
 
-    # Complejidad (antropy)
+    # Complejidad (antropy): se importa fuera del try/except para no silenciar su ausencia
+    ant = _cargar_antropy()
     filas = []
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for icustay, serie in data.groupby("icustay", sort=False)[list(SENALES_COMPLEJIDAD)]:
             fila = {"icustay": icustay}
             for col, nombre in SENALES_COMPLEJIDAD.items():
-                valores = _complejidad_segura(serie[col].dropna().to_numpy(dtype=float))
+                valores = _complejidad_segura(serie[col].dropna().to_numpy(dtype=float), ant)
                 for medida, v in zip(NOMBRES_MEDIDAS, valores):
                     fila[f"{nombre}_{medida}"] = v
             filas.append(fila)

@@ -1,10 +1,8 @@
-"""Genera pacientes SINTÉTICOS de ejemplo para la aplicación.
+"""Genera pacientes SINTÉTICOS de ejemplo (series por hora) y la plantilla CSV para la aplicación.
 
 Ningún valor proviene de MIMIC-III: cada paciente se simula como una serie de tiempo de 48 horas con perfiles
 inventados (estable, intermedio y crítico), con mediciones irregulares y exámenes que a veces faltan, como en una UCI.
-Después se le aplican las mismas transformaciones de la Fase 3 (src/caracteristicas.py) para obtener las 158
-variables que espera el modelo. Se guardan las dos versiones: las series por hora (formato del dataset original) y
-las 158 variables ya calculadas.
+La app calcula las 158 variables internas automáticamente mediante src/series.py + src/caracteristicas.py.
 
 Uso, desde la raíz del repositorio:
     python scripts/generar_ejemplos.py
@@ -12,26 +10,34 @@ Uso, desde la raíz del repositorio:
 import sys
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ))
-from src.caracteristicas import construir_variables  # noqa: E402
+
+from src.modelo import cargar_modelo, columnas_del_modelo, predecir  # noqa: E402
+from src.series import ORDEN_EJEMPLOS, ORDEN_PLANTILLA, procesar_series  # noqa: E402
+
 SEMILLA = 2026
 
-# Valores de partida y final (hora 0 → hora 48) de cada perfil inventado
+# Valores de partida y final (hora 0 -> hora 48) de cada perfil inventado
 PERFILES = {
-    "estable": dict(edad=(40, 70), hr=(82, 74), sbp=(118, 128), dbp=(62, 68), rr=(17, 16), spo2=(97, 97.5),
-                    temp=(36.8, 36.9), glu=(150, 125), ph=(7.38, 7.41), gcs=(12, 15),
-                    p_gcs=0.5, p_ph=0.3, p_peso=0.9),
-    "intermedio": dict(edad=(62, 80), hr=(98, 94), sbp=(108, 110), dbp=(58, 58), rr=(21, 21), spo2=(95.5, 95),
-                       temp=(37.4, 37.6), glu=(175, 160), ph=(7.33, 7.35), gcs=(10, 11),
-                       p_gcs=0.6, p_ph=0.6, p_peso=0.85),
-    "critico": dict(edad=(70, 89), hr=(108, 116), sbp=(102, 92), dbp=(55, 50), rr=(24, 27), spo2=(94, 91),
-                    temp=(37.9, 38.3), glu=(190, 175), ph=(7.29, 7.25), gcs=(8, 6),
-                    p_gcs=0.85, p_ph=0.9, p_peso=0.8),
+    "estable": dict(
+        edad=(40, 70), hr=(82, 74), sbp=(118, 128), dbp=(62, 68), rr=(17, 16), spo2=(97, 97.5),
+        temp=(36.8, 36.9), glu=(150, 125), ph=(7.38, 7.41), gcs=(12, 15),
+        p_gcs=0.5, p_ph=0.3, p_peso=0.9,
+    ),
+    "intermedio": dict(
+        edad=(62, 80), hr=(98, 94), sbp=(108, 110), dbp=(58, 58), rr=(21, 21), spo2=(95.5, 95),
+        temp=(37.4, 37.6), glu=(175, 160), ph=(7.33, 7.35), gcs=(10, 11),
+        p_gcs=0.6, p_ph=0.6, p_peso=0.85,
+    ),
+    "critico": dict(
+        edad=(70, 89), hr=(108, 116), sbp=(102, 92), dbp=(55, 50), rr=(24, 27), spo2=(94, 91),
+        temp=(37.9, 38.3), glu=(190, 175), ph=(7.29, 7.25), gcs=(8, 6),
+        p_gcs=0.85, p_ph=0.9, p_peso=0.8,
+    ),
 }
 
 
@@ -93,32 +99,19 @@ def main():
         icustay = f"SINT-{i:02d}"
         perfil_de[icustay] = perfil
         series.append(simular_estancia(rng, icustay, perfil))
-    # Series por hora en el formato del dataset original (redondeadas como en un registro real)
-    crudas = pd.concat(series, ignore_index=True)
-    orden = ["icustay", "hours", "diastolic BP", "glasgow coma scale", "glucose", "heart rate", "mean BP",
-             "oxygen saturation", "respiratory rate", "systolic BP", "temperature", "age", "gender", "pH", "weight"]
-    crudas = crudas.reindex(columns=orden).round(2).rename(columns={"icustay": "id_paciente"})
-    variables = construir_variables(crudas.rename(columns={"id_paciente": "icustay"}))
 
-    modelo = joblib.load(RAIZ / "models" / "modelo_final_calibrado.joblib")
-    columnas = list(modelo.feature_names_in_)
-    faltan = set(columnas) - set(variables.columns)
-    assert not faltan, f"El pipeline no generó: {sorted(faltan)}"
-
-    ejemplos = variables[["icustay"] + columnas].rename(columns={"icustay": "id_paciente"})
-    ejemplos = ejemplos.sort_values("id_paciente").reset_index(drop=True)
+    crudas = pd.concat(series, ignore_index=True).reindex(columns=ORDEN_EJEMPLOS).round(2)
     (RAIZ / "data").mkdir(exist_ok=True)
-    ejemplos.to_csv(RAIZ / "data" / "ejemplo_pacientes_sinteticos.csv", index=False)
-    pd.DataFrame(columns=["id_paciente"] + columnas).to_csv(RAIZ / "data" / "plantilla_entrada.csv", index=False)
     crudas.to_csv(RAIZ / "data" / "ejemplo_series_sinteticas.csv", index=False)
-    pd.DataFrame(columns=orden).rename(columns={"icustay": "id_paciente"}).to_csv(
-        RAIZ / "data" / "plantilla_series_horarias.csv", index=False)
+    pd.DataFrame(columns=ORDEN_PLANTILLA).to_csv(RAIZ / "data" / "plantilla_series_horarias.csv", index=False)
 
-    prob = modelo.predict_proba(ejemplos[columnas])[:, 1]
-    resumen = pd.DataFrame({"perfil": ejemplos["id_paciente"].map(perfil_de).to_numpy(), "probabilidad": prob.round(3)},
-                           index=ejemplos["id_paciente"])
-    print(resumen)
-    print(f"\nGuardados {len(ejemplos)} pacientes sintéticos con {len(columnas)} variables en data/")
+    modelo = cargar_modelo()
+    r = procesar_series(crudas, columnas_del_modelo(modelo))
+    assert r.valido, f"Error procesando ejemplos sintéticos: {r.errores}"
+    pred = predecir(modelo, r.variables)
+    pred["perfil"] = [perfil_de[idx] for idx in pred.index]
+    print(pred[["perfil", "probabilidad", "nivel_riesgo", "alerta"]])
+    print(f"\nGuardados {len(pred)} pacientes sintéticos ({len(crudas)} registros horarios) y plantilla en data/")
 
 
 if __name__ == "__main__":

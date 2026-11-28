@@ -1,130 +1,262 @@
-"""Formulario para evaluar a un solo paciente con valores resumidos de sus primeras 48 horas.
+"""Formulario manual de un paciente basado en tabla editable de registros por hora.
 
-Lo que el usuario no puede escribir a mano se completa así:
-- Índice de shock (frecuencia cardiaca / presión sistólica): se aproxima con los valores de frecuencia y presión.
-- 70 medidas de complejidad (antropy): quedan como faltantes, porque necesitan la serie completa.
-- Cambio frente a las primeras 12 h: se calcula con el promedio de las primeras y de las últimas 12 h.
-- Indicadores de dato faltante: se marcan solos según los campos vacíos.
-
-Con el grupo de prueba real medimos el efecto de completar así las variables: el AUPRC pasa de 0,494 a 0,479 y en
-1 de cada 10 pacientes cambia el nivel de riesgo frente al cálculo con las series completas.
+El usuario ingresa únicamente los datos demográficos del paciente y sus mediciones clínicas originales a lo largo de
+las primeras 48 horas (mínimo 3 registros temporales; se permiten celdas vacías/nulas). El resultado se convierte al
+mismo formato del dataset original y se procesa con src/series.py + src/caracteristicas.py, garantizando que todas las
+variables internas (promedios, mínimos, máximos, desviación, ventanas de 12 h, índice de shock, complejidad e
+indicadores de faltante) se calculen de forma exacta tras la carga.
 """
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 
-N_REGISTROS_TIPICO = 71  # mediana de registros por estancia en el dataset (Fase 1)
+from src.series import MEDICIONES
 
-DEMOGRAFICOS = {
-    "age": ("Edad", "años", (15.0, 100.0), "Edad del paciente al ingresar a la UCI."),
-    "weight": ("Peso", "kg", (15.0, 400.0), "Peso registrado durante la estancia. Opcional."),
-    "n_registros": ("Número de registros en 48 h", "", (1.0, 3000.0),
-                    "Cuántas veces se registró algún dato del paciente en sus primeras 48 horas. Si no lo sabe, deje "
-                    f"{N_REGISTROS_TIPICO}, que es lo típico en el dataset."),
-}
-
-# variable: (nombre, unidad, rango posible, descripción, ¿tiene ventanas de 12 h?)
-SENALES = {
-    "heart_rate": ("Frecuencia cardiaca", "lpm", (20.0, 250.0), "Latidos del corazón por minuto.", True),
-    "systolic_bp": ("Presión sistólica", "mmHg", (40.0, 300.0), "Presión arterial máxima, cuando el corazón late.", True),
-    "diastolic_bp": ("Presión diastólica", "mmHg", (20.0, 200.0), "Presión arterial mínima, entre latidos.", True),
-    "mean_bp": ("Presión arterial media", "mmHg", (30.0, 220.0),
-                "Presión promedio durante un latido; indica cuánta sangre llega a los órganos.", True),
-    "resp_rate": ("Frecuencia respiratoria", "resp/min", (4.0, 80.0), "Respiraciones por minuto.", True),
-    "temperature": ("Temperatura", "°C", (25.0, 45.0), "Temperatura corporal.", True),
-    "spo2": ("Saturación de oxígeno (SpO₂)", "%", (30.0, 100.0),
-             "Porcentaje de oxígeno en la sangre, medido con el oxímetro.", True),
-    "glucose": ("Glucosa", "mg/dL", (10.0, 1000.0), "Nivel de azúcar en la sangre.", False),
-    "ph": ("pH de la sangre", "", (6.5, 7.8), "Acidez de la sangre; lo normal está entre 7,35 y 7,45.", False),
-    "gcs": ("Escala de Glasgow", "puntos", (3.0, 15.0),
-            "Nivel de conciencia: 15 es normal y 3 es sin respuesta. Es la variable que más pesa en el modelo.", False),
-}
-
-CAMPOS = {
-    "mean": ("Promedio", "Promedio de todas las mediciones de las primeras 48 horas."),
-    "min": ("Mínimo", "Valor más bajo registrado en las primeras 48 horas."),
-    "max": ("Máximo", "Valor más alto registrado en las primeras 48 horas."),
-    "std": ("Desv. estándar", "Desviación estándar: cuánto variaron las mediciones (0 si hubo una sola). Opcional: "
-                              "si la deja vacía, el modelo la toma como dato faltante."),
-    "primeras12_mean": ("Prom. 0–12 h", "Promedio de las mediciones de las primeras 12 horas (hora 0 a 12). Con este "
-                                        "valor y el de las últimas 12 h se calcula cuánto cambió el paciente."),
-    "ult12_mean": ("Prom. 36–48 h", "Promedio de las mediciones de las últimas 12 horas (hora 36 a 48)."),
-    "ult12_min": ("Mín. 36–48 h", "Valor más bajo de las últimas 12 horas (hora 36 a 48). Opcional."),
-    "ult12_max": ("Máx. 36–48 h", "Valor más alto de las últimas 12 horas (hora 36 a 48). Opcional."),
-    "ultimo": ("Último valor", "El último valor registrado dentro de las 48 horas."),
-}
+HORAS_INICIALES = (1.0, 12.0, 24.0, 36.0, 48.0)
+MIN_REGISTROS_FORMULARIO = 3
 
 
-def campos_de(senal: str) -> list[str]:
-    if senal == "gcs":
-        return ["mean", "min", "max", "std", "ultimo"]
-    base = ["mean", "min", "max", "std"]
-    return base + (["primeras12_mean", "ult12_mean", "ult12_min", "ult12_max"] if SENALES[senal][4] else [])
+@dataclass(frozen=True)
+class ColumnaFormulario:
+    columna_dataset: str
+    etiqueta: str
+    unidad: str
+    rango_normal: str
+    descripcion: str
+    min_val: float
+    max_val: float
+    step: float
+    formato: str
+    es_entero: bool = False
 
 
-def validar_formulario(valores: dict) -> list[str]:
-    """Errores de coherencia en lo que escribió el usuario."""
-    errores = []
-    if valores.get("age") is None:
-        errores.append("La edad es obligatoria.")
-    if valores.get("gender") not in (1, 2):
-        errores.append("Seleccione el género.")
-    for s, (nombre, *_rest) in SENALES.items():
-        v = {c: valores.get(f"{s}_{c}") for c in campos_de(s)}
-        mn, me, mx = v["min"], v["mean"], v["max"]
-        if mn is not None and mx is not None and mn > mx:
-            errores.append(f"{nombre}: el mínimo es mayor que el máximo.")
-        if me is not None and ((mn is not None and me < mn) or (mx is not None and me > mx)):
-            errores.append(f"{nombre}: el promedio debe estar entre el mínimo y el máximo.")
-        if v.get("ult12_min") is not None and v.get("ult12_max") is not None and v["ult12_min"] > v["ult12_max"]:
-            errores.append(f"{nombre}: en las últimas 12 h, el mínimo es mayor que el máximo.")
-        if v.get("ultimo") is not None and mn is not None and mx is not None and not (mn <= v["ultimo"] <= mx):
-            errores.append(f"{nombre}: el último valor debe estar entre el mínimo y el máximo.")
-    return errores
+ESPECIFICACION_TABLA: tuple[ColumnaFormulario, ...] = (
+    ColumnaFormulario(
+        "hours", "Hora (0–48)", "h", "0 – 48 h",
+        "Horas transcurridas desde el ingreso a la UCI (0 a 48). Obligatoria en cada fila con datos.",
+        0.0, 48.0, 0.5, "%.1f",
+    ),
+    ColumnaFormulario(
+        "heart rate", "FC (lpm)", "lpm", "60 – 100 lpm",
+        "Frecuencia cardíaca en latidos por minuto. Puede dejarse vacía si no se midió en esa hora.",
+        20.0, 250.0, 1.0, "%.1f",
+    ),
+    ColumnaFormulario(
+        "systolic BP", "PAS (mmHg)", "mmHg", "90 – 140 mmHg",
+        "Presión arterial sistólica (máxima) en mmHg. Debe ser mayor o igual a PAD. Se aceptan nulos.",
+        40.0, 300.0, 1.0, "%.1f",
+    ),
+    ColumnaFormulario(
+        "diastolic BP", "PAD (mmHg)", "mmHg", "60 – 90 mmHg",
+        "Presión arterial diastólica (mínima) en mmHg. Se aceptan nulos.",
+        20.0, 200.0, 1.0, "%.1f",
+    ),
+    ColumnaFormulario(
+        "mean BP", "PAM (mmHg)", "mmHg", "70 – 105 mmHg",
+        "Presión arterial media en mmHg. Se aceptan nulos.",
+        30.0, 220.0, 1.0, "%.1f",
+    ),
+    ColumnaFormulario(
+        "respiratory rate", "FR (rpm)", "rpm", "12 – 20 rpm",
+        "Frecuencia respiratoria en respiraciones por minuto. Se aceptan nulos.",
+        4.0, 80.0, 1.0, "%.1f",
+    ),
+    ColumnaFormulario(
+        "oxygen saturation", "SpO₂ (%)", "%", "94 – 100 %",
+        "Saturación de oxígeno en sangre (%). Se aceptan nulos.",
+        30.0, 100.0, 0.5, "%.1f",
+    ),
+    ColumnaFormulario(
+        "temperature", "Temp (°C)", "°C", "36,0 – 37,8 °C",
+        "Temperatura corporal en grados Celsius. Se aceptan nulos.",
+        25.0, 45.0, 0.1, "%.1f",
+    ),
+    ColumnaFormulario(
+        "glucose", "Glucosa (mg/dL)", "mg/dL", "70 – 140 mg/dL",
+        "Nivel de glucosa en sangre (mg/dL). Se aceptan nulos.",
+        10.0, 1000.0, 1.0, "%.1f",
+    ),
+    ColumnaFormulario(
+        "pH", "pH", "", "7,35 – 7,45",
+        "pH sanguíneo. Se aceptan nulos.",
+        6.5, 7.8, 0.01, "%.2f",
+    ),
+    ColumnaFormulario(
+        "glasgow coma scale", "Glasgow (3–15)", "puntos", "13 – 15 puntos",
+        "Escala de coma de Glasgow (entero de 3 a 15; 15 es normal). Es la variable más influyente; se aceptan nulos.",
+        3, 15, 1, "%d", es_entero=True,
+    ),
+)
+
+COLUMNAS_TABLA = [c.columna_dataset for c in ESPECIFICACION_TABLA]
 
 
-def variables_desde_formulario(valores: dict, columnas_modelo: list[str]) -> pd.DataFrame:
-    """Convierte lo escrito en el formulario en una fila con las 158 variables del modelo."""
-    g = lambda k: np.nan if valores.get(k) is None else float(valores[k])  # noqa: E731
-    fila = {c: np.nan for c in columnas_modelo}
-    fila["age"] = g("age")
-    fila["weight"] = g("weight")
-    fila["gender_2"] = 1.0 if valores.get("gender") == 2 else 0.0
-    n = valores.get("n_registros") or N_REGISTROS_TIPICO
-    fila["n_registros_log"] = float(np.log1p(n))
+def tabla_inicial_vacia() -> pd.DataFrame:
+    """Crea la tabla guía de 5 momentos (horas 1, 12, 24, 36, 48) con mediciones vacías (nulas)."""
+    datos = {c.columna_dataset: [np.nan] * len(HORAS_INICIALES) for c in ESPECIFICACION_TABLA}
+    datos["hours"] = list(HORAS_INICIALES)
+    return pd.DataFrame(datos, columns=COLUMNAS_TABLA)
 
-    for s in SENALES:
-        for est in ("mean", "min", "max", "std"):
-            fila[f"{s}_{est}"] = g(f"{s}_{est}")
-        if SENALES[s][4]:
-            for est in ("mean", "min", "max"):
-                fila[f"{s}_ult12_{est}"] = g(f"{s}_ult12_{est}")
-            fila[f"{s}_cambio"] = g(f"{s}_ult12_mean") - g(f"{s}_primeras12_mean")
-    fila["gcs_ultimo"] = g("gcs_ultimo")
-    # Una sola medición: la desviación es 0, como en la Fase 3
-    for s in SENALES:
-        if np.isnan(fila[f"{s}_std"]) and not np.isnan(fila[f"{s}_mean"]) and fila[f"{s}_min"] == fila[f"{s}_max"]:
-            fila[f"{s}_std"] = 0.0
 
-    # Índice de shock aproximado con frecuencia cardiaca y presión sistólica
-    hr, sb = "heart_rate", "systolic_bp"
-    div = lambda a, b: a / b if (not np.isnan(a) and not np.isnan(b) and b > 0) else np.nan  # noqa: E731
-    fila["shock_index_mean"] = div(fila[f"{hr}_mean"], fila[f"{sb}_mean"])
-    fila["shock_index_min"] = div(fila[f"{hr}_min"], fila[f"{sb}_max"])
-    fila["shock_index_max"] = div(fila[f"{hr}_max"], fila[f"{sb}_min"])
-    fila["shock_index_ult12_mean"] = div(fila[f"{hr}_ult12_mean"], fila[f"{sb}_ult12_mean"])
-    fila["shock_index_ult12_min"] = div(fila[f"{hr}_ult12_min"], fila[f"{sb}_ult12_max"])
-    fila["shock_index_ult12_max"] = div(fila[f"{hr}_ult12_max"], fila[f"{sb}_ult12_min"])
-    fila["shock_index_cambio"] = fila["shock_index_ult12_mean"] - div(g(f"{hr}_primeras12_mean"),
-                                                                      g(f"{sb}_primeras12_mean"))
+def guia_variables_df() -> pd.DataFrame:
+    """Tabla de referencia clínica para mostrar encima del editor del formulario."""
+    return pd.DataFrame([
+        {
+            "Columna": c.etiqueta,
+            "Variable clínica": c.descripcion.split(".")[0],
+            "Nivel normal de referencia": c.rango_normal,
+            "¿Acepta vacíos?": "No (obligatoria)" if c.columna_dataset == "hours" else "Sí",
+        }
+        for c in ESPECIFICACION_TABLA
+    ])
 
-    # Indicadores de dato faltante (mismas reglas de la Fase 3)
-    fila["falta_ph"] = float(np.isnan(fila["ph_mean"]))
-    fila["falta_gcs"] = float(np.isnan(fila["gcs_min"]))
-    fila["falta_peso"] = float(np.isnan(fila["weight"]))
-    fila["falta_temperatura"] = float(np.isnan(fila["temperature_mean"]))
-    fila["falta_glucosa"] = float(np.isnan(fila["glucose_mean"]))
-    fila["falta_signos_vitales"] = float(np.isnan(fila["heart_rate_mean"]))
-    fila["falta_ult12"] = float(np.isnan(fila["heart_rate_ult12_mean"]))
 
-    return pd.DataFrame([fila], columns=columnas_modelo,
-                        index=pd.Index([valores.get("id_paciente") or "Paciente del formulario"], name="id_paciente"))
+def tabla_desde_serie_ejemplo(df_series: pd.DataFrame, id_paciente: str) -> tuple[dict, pd.DataFrame]:
+    """Extrae datos demográficos y tabla horaria de un paciente de ejemplo desde el CSV de series."""
+    col_id = "icustay" if "icustay" in df_series.columns else "id_paciente"
+    sub = df_series[df_series[col_id].astype(str) == str(id_paciente)].copy()
+    if sub.empty:
+        raise ValueError(f"No se encontró el paciente de ejemplo «{id_paciente}».")
+    sub = sub.sort_values("hours").reset_index(drop=True)
+    pesos = sub["weight"].dropna()
+    demograficos = {
+        "id_paciente": f"{id_paciente} (ejemplo)",
+        "age": float(sub["age"].dropna().iloc[0]),
+        "gender": int(sub["gender"].dropna().iloc[0]),
+        "weight": None if pesos.empty else float(pesos.iloc[0]),
+    }
+    tabla = sub.reindex(columns=COLUMNAS_TABLA).copy()
+    return demograficos, tabla
+
+
+def siguiente_id_manual(existentes: dict[str, dict]) -> str:
+    """Genera un identificador único secuencial (PAC-01, PAC-02, …) cuando el usuario no escribe uno."""
+    n = 1
+    while f"PAC-{n:02d}" in existentes:
+        n += 1
+    return f"PAC-{n:02d}"
+
+
+def guardar_paciente_manual(
+    pacientes: dict[str, dict],
+    id_paciente: str | None,
+    age: float | None,
+    gender: int | None,
+    weight: float | None,
+    tabla_horas: pd.DataFrame,
+    editando_id: str | None = None,
+) -> tuple[str | None, list[str]]:
+    """Valida y guarda (o actualiza) un paciente en el diccionario de pacientes manuales."""
+    id_limpio = (id_paciente or "").strip()
+    if not id_limpio:
+        id_limpio = editando_id if (editando_id and editando_id in pacientes) else siguiente_id_manual(pacientes)
+
+    if id_limpio in pacientes and id_limpio != editando_id:
+        return None, [
+            f"Ya existe un paciente con identificador «{id_limpio}» en la lista. "
+            "Use otro identificador o selecciónelo en la lista para editarlo."
+        ]
+
+    df_series, errores = construir_series_desde_formulario(id_limpio, age, gender, weight, tabla_horas)
+    if errores:
+        return None, errores
+
+    tabla_limpia = df_series.reindex(columns=COLUMNAS_TABLA).reset_index(drop=True)
+    registro = {
+        "icustay": id_limpio,
+        "age": float(age),
+        "gender": int(gender),
+        "weight": None if (weight is None or pd.isna(weight)) else float(weight),
+        "tabla": tabla_limpia,
+        "df_series": df_series,
+    }
+    if editando_id and editando_id != id_limpio:
+        pacientes.pop(editando_id, None)
+    pacientes[id_limpio] = registro
+    return id_limpio, []
+
+
+def resumen_pacientes_manuales(pacientes: dict[str, dict]) -> pd.DataFrame:
+    """Tabla resumen de los pacientes guardados manualmente en la sesión."""
+    return pd.DataFrame([
+        {
+            "icustay": p["icustay"],
+            "Edad": p["age"],
+            "Género": p["gender"],
+            "Peso (kg)": "—" if p["weight"] is None else f"{p['weight']:.1f}".replace(".", ","),
+            "Registros horarios": len(p["df_series"]),
+        }
+        for p in pacientes.values()
+    ])
+
+
+def combinar_pacientes_manuales(pacientes: dict[str, dict]) -> pd.DataFrame:
+    """Combina los registros horarios de todos los pacientes manuales en un solo DataFrame."""
+    if not pacientes:
+        return pd.DataFrame()
+    return pd.concat([p["df_series"] for p in pacientes.values()], ignore_index=True)
+
+
+def construir_series_desde_formulario(
+    id_paciente: str | None,
+    age: float | None,
+    gender: int | None,
+    weight: float | None,
+    tabla_horas: pd.DataFrame,
+) -> tuple[pd.DataFrame | None, list[str]]:
+    """Valida el formulario horario y construye un DataFrame en formato del dataset original."""
+    errores: list[str] = []
+    if age is None or pd.isna(age):
+        errores.append("La edad del paciente es obligatoria.")
+    elif float(age) <= 0:
+        errores.append("La edad debe ser mayor a 0 años.")
+    if gender not in (1, 2):
+        errores.append("Seleccione el género del paciente (1 o 2).")
+
+    if tabla_horas is None or tabla_horas.empty:
+        errores.append(
+            f"Ingrese al menos {MIN_REGISTROS_FORMULARIO} registros temporales en la tabla de mediciones."
+        )
+        return None, errores
+
+    df = tabla_horas.reindex(columns=COLUMNAS_TABLA).copy()
+    df = df.apply(pd.to_numeric, errors="coerce")
+
+    tiene_medicion = df[MEDICIONES].notna().any(axis=1)
+    # Filas que tienen al menos una medición clínica (se descartan filas guía sin datos)
+    con_datos = df[tiene_medicion].copy()
+
+    if con_datos["hours"].isna().any():
+        errores.append("Todas las filas con mediciones deben incluir la hora del registro (0 a 48).")
+
+    horas_validas = con_datos["hours"].dropna()
+    if not horas_validas.empty and ((horas_validas < 0) | (horas_validas > 48)).any():
+        errores.append("Todas las horas ingresadas deben estar entre 0 y 48.")
+
+    if len(con_datos) < MIN_REGISTROS_FORMULARIO:
+        errores.append(
+            f"Debe ingresar al menos {MIN_REGISTROS_FORMULARIO} registros en la línea de tiempo (actualmente hay "
+            f"{len(con_datos)} con mediciones). Puede agregar o editar filas en la tabla."
+        )
+    elif horas_validas.nunique() < MIN_REGISTROS_FORMULARIO and len(horas_validas) == len(con_datos):
+        errores.append(
+            f"Ingrese al menos {MIN_REGISTROS_FORMULARIO} momentos distintos (horas diferentes) para capturar la "
+            "evolución temporal del paciente."
+        )
+
+    # Verificar que Glasgow sea entero cuando se ingresa
+    gcs_vals = con_datos["glasgow coma scale"].dropna()
+    if not gcs_vals.empty and not np.all(np.isclose(gcs_vals, np.round(gcs_vals))):
+        errores.append("La escala de Glasgow debe ingresarse como número entero entre 3 y 15.")
+
+    if errores:
+        return None, errores
+
+    nombre_paciente = (id_paciente or "").strip() or "Paciente del formulario"
+    con_datos = con_datos.sort_values("hours").reset_index(drop=True)
+    con_datos.insert(0, "icustay", nombre_paciente)
+    con_datos["age"] = float(age)
+    con_datos["gender"] = int(gender)
+    con_datos["weight"] = np.nan if (weight is None or pd.isna(weight)) else float(weight)
+    return con_datos, []

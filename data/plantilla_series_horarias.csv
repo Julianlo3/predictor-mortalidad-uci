@@ -1,1 +1,1 @@
-id_paciente,hours,diastolic BP,glasgow coma scale,glucose,heart rate,mean BP,oxygen saturation,respiratory rate,systolic BP,temperature,age,gender,pH,weight
+icustay,hours,diastolic BP,glasgow coma scale,glucose,heart rate,mean BP,oxygen saturation,respiratory rate,systolic BP,temperature,age,gender,height,pH,weight,day,mortality
