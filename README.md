@@ -9,9 +9,16 @@ Es el despliegue (Fase 6 de CRISP-DM) del proyecto de Inteligencia de Datos de l
 
 ## Qué hace
 
-- **Evaluar pacientes:** se sube un CSV con una fila por paciente y las 158 variables del modelo, o se usan los
-  pacientes de ejemplo. La app valida el archivo, calcula la probabilidad, el nivel de riesgo y la alerta, y permite
-  descargar los resultados.
+- **Evaluar pacientes**, de tres formas:
+  - **Un paciente (formulario):** se escriben los valores resumidos de las primeras 48 horas (promedio, mínimo,
+    máximo, últimas 12 h…). Cada campo tiene una descripción al pasar el mouse sobre el ícono **?**.
+  - **Series por hora:** se sube un CSV con una fila por momento de registro, como en el dataset original. La app
+    calcula por su cuenta las 158 variables (promedio, mínimo, máximo, desviación estándar, ventanas de 12 h, medidas
+    de complejidad e indicadores de dato faltante). Es la forma más exacta.
+  - **Varios pacientes (158 variables):** se sube un CSV con las variables ya calculadas.
+
+  La app valida los datos, calcula la probabilidad, el nivel de riesgo y la alerta, y permite descargar los
+  resultados.
 - **Detalle de un paciente:** muestra su probabilidad frente a los niveles de riesgo y sus valores en las variables
   más importantes del modelo, al lado de un rango de referencia clínico. Esa tabla no explica la predicción: el
   modelo combina las 158 variables.
@@ -30,29 +37,42 @@ Es el despliegue (Fase 6 de CRISP-DM) del proyecto de Inteligencia de Datos de l
 Los umbrales se fijaron con el grupo de validación en la Fase 4 y se evaluaron en la Fase 5. Están en
 `src/modelo.py` y no deben cambiarse sin repetir esa evaluación.
 
-## Formato del archivo de entrada
+## Formatos de entrada
 
-- CSV con **una fila por paciente** y las **158 columnas** del modelo. `data/plantilla_entrada.csv` tiene los
-  nombres exactos; el orden no importa.
+**Series por hora** (`data/plantilla_series_horarias.csv`):
+
+- Una fila por momento de registro, con las columnas del dataset original: `hours`, `heart rate`, `systolic BP`,
+  `diastolic BP`, `mean BP`, `respiratory rate`, `oxygen saturation`, `temperature`, `glucose`, `pH`,
+  `glasgow coma scale`, `age`, `gender` y `weight`.
+- Obligatorias: `hours`, `age` y `gender`. Una celda vacía significa que en ese momento no se midió esa variable.
+- Para varios pacientes, la columna `id_paciente` (o `icustay`). Se descartan las filas después de la hora 48.
+- La app aplica la misma limpieza y los mismos cálculos de la Fase 3 (`src/caracteristicas.py`). Lo comprobamos
+  con el CSV original completo y la partición de la Fase 3: el modelo dio en prueba ROC-AUC 0,8353 y AUPRC 0,4944,
+  las mismas cifras de la Fase 4.
+
+**158 variables** (`data/plantilla_entrada.csv`):
+
+- Una fila por paciente con las 158 columnas del modelo; el orden no importa.
 - Valores **sin rellenar ni escalar**, como los archivos `X_*_sin_imputar.csv` de la Fase 3. Las celdas vacías se
-  permiten: el modelo trabaja con datos faltantes.
-- Columna opcional `id_paciente`.
+  permiten: el modelo trabaja con datos faltantes. Columna opcional `id_paciente`.
 - La app rechaza archivos con columnas faltantes, texto, binarias distintas de 0/1 o valores escalados, y avisa
   cuando hay valores fuera de los rangos fisiológicos usados en el entrenamiento.
 
+**Formulario:** solo la edad y el género son obligatorios. Lo que no se puede escribir a mano se completa así: las
+70 medidas de complejidad quedan como faltantes, el índice de shock se aproxima con la frecuencia cardiaca y la
+presión sistólica, y el cambio se calcula con los promedios de las primeras y las últimas 12 horas. Medido sobre el
+grupo de prueba real, esto baja el AUPRC de 0,494 a 0,479, y en 1 de cada 10 pacientes cambia el nivel de riesgo
+frente al cálculo con las series completas. La app lo advierte.
+
 ## Pacientes de ejemplo
 
-`data/ejemplo_pacientes_sinteticos.csv` tiene 12 pacientes **inventados**: series de 48 horas simuladas con tres
-perfiles (estable, intermedio y crítico), transformadas con las mismas reglas de la Fase 3. No contienen datos de
-MIMIC-III. Para regenerarlos:
+`data/ejemplo_series_sinteticas.csv` (series por hora) y `data/ejemplo_pacientes_sinteticos.csv` (158 variables)
+tienen 12 pacientes **inventados**: series de 48 horas simuladas con tres perfiles (estable, intermedio y crítico).
+No contienen datos de MIMIC-III. Para regenerarlos:
 
 ```bash
-pip install antropy
 python scripts/generar_ejemplos.py
 ```
-
-`scripts/pipeline_fase3.py` reproduce la construcción de las 158 variables de la Fase 3 V6. La app no lo usa, por eso
-`antropy` no está en `requirements.txt`.
 
 ## Ejecutar localmente
 
@@ -85,11 +105,14 @@ python -m pytest -q
 ```
 app.py                         Interfaz de Streamlit
 src/modelo.py                  Carga del modelo, umbrales y predicción
-src/validacion.py              Validación del CSV de entrada
+src/caracteristicas.py         Cálculo de las 158 variables (mismo código de la Fase 3)
+src/series.py                  Carga de series por hora
+src/formulario.py              Formulario de un paciente
+src/validacion.py              Validación de las 158 variables
 src/referencias.py             Cifras y textos de las Fases 4 y 5
 models/                        Modelo final calibrado
-data/                          Plantilla y pacientes sintéticos de ejemplo
-scripts/                       Generación de los ejemplos (pipeline de la Fase 3)
+data/                          Plantillas y pacientes sintéticos de ejemplo
+scripts/                       Generación de los ejemplos
 tests/                         Pruebas
 ```
 

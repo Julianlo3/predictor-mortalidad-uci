@@ -2,22 +2,23 @@
 
 Ningún valor proviene de MIMIC-III: cada paciente se simula como una serie de tiempo de 48 horas con perfiles
 inventados (estable, intermedio y crítico), con mediciones irregulares y exámenes que a veces faltan, como en una UCI.
-Después se le aplican las mismas transformaciones de la Fase 3 (scripts/pipeline_fase3.py) para obtener las 158
-variables que espera el modelo.
+Después se le aplican las mismas transformaciones de la Fase 3 (src/caracteristicas.py) para obtener las 158
+variables que espera el modelo. Se guardan las dos versiones: las series por hora (formato del dataset original) y
+las 158 variables ya calculadas.
 
-Uso (requiere antropy, que no está en requirements.txt):
-    pip install antropy
+Uso, desde la raíz del repositorio:
     python scripts/generar_ejemplos.py
 """
+import sys
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from pipeline_fase3 import construir_variables
-
 RAIZ = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(RAIZ))
+from src.caracteristicas import construir_variables  # noqa: E402
 SEMILLA = 2026
 
 # Valores de partida y final (hora 0 → hora 48) de cada perfil inventado
@@ -92,7 +93,12 @@ def main():
         icustay = f"SINT-{i:02d}"
         perfil_de[icustay] = perfil
         series.append(simular_estancia(rng, icustay, perfil))
-    variables = construir_variables(pd.concat(series, ignore_index=True))
+    # Series por hora en el formato del dataset original (redondeadas como en un registro real)
+    crudas = pd.concat(series, ignore_index=True)
+    orden = ["icustay", "hours", "diastolic BP", "glasgow coma scale", "glucose", "heart rate", "mean BP",
+             "oxygen saturation", "respiratory rate", "systolic BP", "temperature", "age", "gender", "pH", "weight"]
+    crudas = crudas.reindex(columns=orden).round(2).rename(columns={"icustay": "id_paciente"})
+    variables = construir_variables(crudas.rename(columns={"id_paciente": "icustay"}))
 
     modelo = joblib.load(RAIZ / "models" / "modelo_final_calibrado.joblib")
     columnas = list(modelo.feature_names_in_)
@@ -104,6 +110,9 @@ def main():
     (RAIZ / "data").mkdir(exist_ok=True)
     ejemplos.to_csv(RAIZ / "data" / "ejemplo_pacientes_sinteticos.csv", index=False)
     pd.DataFrame(columns=["id_paciente"] + columnas).to_csv(RAIZ / "data" / "plantilla_entrada.csv", index=False)
+    crudas.to_csv(RAIZ / "data" / "ejemplo_series_sinteticas.csv", index=False)
+    pd.DataFrame(columns=orden).rename(columns={"icustay": "id_paciente"}).to_csv(
+        RAIZ / "data" / "plantilla_series_horarias.csv", index=False)
 
     prob = modelo.predict_proba(ejemplos[columnas])[:, 1]
     resumen = pd.DataFrame({"perfil": ejemplos["id_paciente"].map(perfil_de).to_numpy(), "probabilidad": prob.round(3)},
