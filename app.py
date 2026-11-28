@@ -71,14 +71,14 @@ with tab_evaluar:
         "primeras 48 horas como en la Fase 3 del proyecto. Los valores deben ir **sin rellenar ni escalar**; las "
         "celdas vacías están permitidas, porque el modelo trabaja con datos faltantes. Puede incluir una columna "
         "`id_paciente`.")
-    col_a, col_b, col_c = st.columns([2, 1, 1])
-    with col_a:
-        archivo = st.file_uploader("Archivo CSV", type=["csv"], label_visibility="collapsed")
+    archivo = st.file_uploader("Archivo CSV", type=["csv"], label_visibility="collapsed")
+    col_b, col_c = st.columns(2)
     with col_b:
-        st.download_button("Descargar plantilla", PLANTILLA.read_bytes(), file_name="plantilla_entrada.csv",
-                           mime="text/csv", use_container_width=True)
+        st.download_button("📄 Plantilla CSV", PLANTILLA.read_bytes(), file_name="plantilla_entrada.csv",
+                           mime="text/csv", use_container_width=True,
+                           help="Archivo vacío con los nombres exactos de las 158 columnas.")
     with col_c:
-        usar_ejemplos = st.button("Usar pacientes de ejemplo", use_container_width=True,
+        usar_ejemplos = st.button("🧪 Pacientes de ejemplo", use_container_width=True,
                                   help="12 pacientes inventados (sintéticos); no son datos reales.")
 
     if archivo is not None and st.session_state.get("archivo_id") != archivo.file_id:
@@ -123,6 +123,8 @@ with tab_evaluar:
         st.download_button("Descargar resultados (CSV)", salida.to_csv(index=False).encode("utf-8"),
                            file_name="resultados_riesgo.csv", mime="text/csv")
         st.caption("Para ver los valores de un paciente, abra la pestaña «Detalle de un paciente».")
+    else:
+        st.caption("Suba su archivo o pulse «Pacientes de ejemplo» para probar la aplicación.")
 
 # ---------------------------------------------------------------- Detalle
 with tab_detalle:
@@ -174,12 +176,14 @@ with tab_detalle:
                 valor = f"{v:.{decimales}f}".replace(".", ",") + (f" {unidad}" if unidad else "")
                 estado = "—" if rango is None else ("Dentro del rango" if rango[0] <= v <= rango[1] else "Fuera del rango")
             filas.append({"Variable": desc, "Valor": valor,
-                          "Rango de referencia": "—" if rango is None else f"{rango[0]} – {rango[1]} {unidad}".strip(),
+                          "Rango de referencia": "—" if rango is None
+                          else f"{rango[0]} – {rango[1]} {unidad}".strip().replace(".", ","),
                           "Estado": estado})
-        detalle = pd.DataFrame(filas)
-        st.dataframe(detalle.style.map(lambda s: "color: #C0392B; font-weight: 600" if s == "Fuera del rango"
-                                       else ("color: gray" if s == "Sin dato" else ""), subset=["Estado"]),
-                     use_container_width=True, hide_index=True)
+        detalle = pd.DataFrame(filas).rename(columns={"Rango de referencia": "Referencia"})
+        # Tabla estática: el texto se ajusta en varias líneas en pantallas angostas en lugar de cortarse
+        st.table(detalle.style.hide(axis="index")
+                 .map(lambda s: "color: #C0392B; font-weight: 600" if s == "Fuera del rango"
+                      else ("color: gray" if s == "Sin dato" else ""), subset=["Estado"]))
         if pd.isna(X.loc[paciente, "gcs_ultimo"]):
             st.warning("Este paciente no tiene escala de Glasgow registrada. En el proyecto, el modelo fue mucho menos "
                        "preciso en estos casos (AUPRC de 0,329 frente a 0,596 con Glasgow).")
