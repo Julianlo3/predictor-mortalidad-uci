@@ -1,12 +1,12 @@
-"""Cifras y textos de referencia tomados de los reportes de las Fases 4 y 5 (grupo de prueba: 3.171 estancias)."""
+"""Cifras de evaluación, rangos clínicos de referencia y textos base del proyecto."""
 
 METRICAS_PRUEBA = [
-    ("ROC-AUC", "0,835", "Distingue entre pacientes que fallecen y que sobreviven (0,50 sería azar)."),
-    ("AUPRC", "0,494", "Encuentra a los fallecidos 3,7 veces mejor que el azar (0,132)."),
-    ("Recall", "0,714", "Da alerta a 299 de cada 419 pacientes que fallecen."),
-    ("Especificidad", "0,797", "No da alerta a 80 de cada 100 sobrevivientes."),
-    ("Precisión", "0,349", "De cada 3 alertas, 1 corresponde a un paciente que fallece."),
-    ("Brier score", "0,089", "Error de las probabilidades (0,115 si a todos se les diera la mortalidad general)."),
+    ("ROC-AUC", "0,835", "Capacidad para distinguir entre pacientes que fallecen y quienes sobreviven (0,50 equivale al azar)."),
+    ("AUPRC", "0,494", "Área precisión-sensibilidad: detecta fallecimientos 3,7 veces mejor que el azar (0,132)."),
+    ("Sensibilidad (Recall)", "0,714", "Activa alerta en 299 de cada 419 pacientes que fallecen."),
+    ("Especificidad", "0,797", "Evita la alerta en 80 de cada 100 sobrevivientes."),
+    ("Precisión", "0,349", "De cada 3 alertas emitidas, 1 corresponde a un fallecimiento."),
+    ("Puntaje de Brier", "0,089", "Error cuadrático de las probabilidades calibradas (0,115 sería asignar siempre 13,2 %)."),
 ]
 
 NIVELES_PRUEBA = [
@@ -15,7 +15,7 @@ NIVELES_PRUEBA = [
     ("Alto (≥ 30 %)", "11", "51,1 %", "44 %"),
 ]
 
-# Importancia por permutación (caída del AUPRC en validación, Fase 4)
+# Importancia por permutación (caída en AUPRC en el conjunto de validación)
 IMPORTANCIA = [
     ("gcs_ultimo", 0.1168), ("age", 0.0435), ("resp_rate_mean", 0.0172), ("temperature_mean", 0.0101),
     ("gcs_mean", 0.0091), ("shock_index_ult12_max", 0.0069), ("spo2_higuchi_fd", 0.0062),
@@ -24,7 +24,7 @@ IMPORTANCIA = [
     ("gcs_std", 0.0031), ("ph_mean", 0.0029),
 ]
 
-# Variables que se muestran en el detalle del paciente, con un rango de referencia clínico general.
+# Variables mostradas en el detalle individual junto con un rango fisiológico orientativo de UCI.
 # (descripción, rango normal (min, max) o None, unidad)
 VARIABLES_DETALLE = {
     "gcs_ultimo": ("Último Glasgow (nivel de conciencia)", (13, 15), "puntos"),
@@ -36,21 +36,31 @@ VARIABLES_DETALLE = {
     "spo2_ult12_mean": ("Saturación de oxígeno media (últimas 12 h)", (94, 100), "%"),
     "temperature_min": ("Temperatura mínima", (36.0, 37.8), "°C"),
     "systolic_bp_ult12_min": ("Presión sistólica mínima (últimas 12 h)", (90, 140), "mmHg"),
-    "heart_rate_ult12_min": ("Frecuencia cardiaca mínima (últimas 12 h)", (60, 100), "lpm"),
+    "heart_rate_ult12_min": ("Frecuencia cardíaca mínima (últimas 12 h)", (60, 100), "lpm"),
     "ph_min": ("pH mínimo", (7.35, 7.45), ""),
 }
 
-AVISO = ("Proyecto académico (Universidad del Cauca, Inteligencia de Datos). No es un dispositivo médico ni debe "
-         "usarse para tomar decisiones sobre pacientes reales: no tiene validación clínica ni pruebas en otros hospitales.")
+# Composición de las 158 características derivadas a partir de las series horarias
+GRUPOS_158_VARIABLES = [
+    ("Demográficas", 3, "Edad, género y peso registrados al ingreso."),
+    ("Agregados en 48 horas", 44, "Promedio, mínimo, máximo y desviación estándar de 10 señales clínicas y del índice de shock (FC/PAS)."),
+    ("Ventana de últimas 12 h y evolución", 32, "Promedio, mínimo y máximo entre las horas 36 y 48, más el cambio frente a las primeras 12 horas en 8 señales."),
+    ("Último registro neurológico", 1, "Última medición válida de la escala de coma de Glasgow dentro de las 48 horas."),
+    ("Complejidad y variabilidad temporal", 70, "10 métricas de regularidad y dinámica no lineal en 7 señales continuas (requieren al menos 20 registros)."),
+    ("Cobertura y datos faltantes", 8, "Cantidad de registros en 48 horas (escala logarítmica) y 7 indicadores de ausencia de medición."),
+]
+
+AVISO = (
+    "Proyecto académico (Universidad del Cauca, Inteligencia de Datos). No es un dispositivo médico ni debe "
+    "utilizarse para tomar decisiones sobre pacientes reales: no cuenta con validación clínica externa ni pruebas "
+    "en otros hospitales."
+)
 
 LIMITACIONES = [
-    "Se entrenó con datos de un solo hospital (MIMIC-III) y no se ha probado con pacientes de otras instituciones.",
-    "Da muchas falsas alarmas: con el umbral de alerta, 2 de cada 3 alertas son de pacientes que sobreviven.",
-    "Deja en riesgo bajo al 17 % de los fallecidos, que en sus primeras 48 horas se veían igual que los sobrevivientes.",
-    "Depende mucho de la escala de Glasgow: sin ella, su capacidad para encontrar fallecidos cae a casi la mitad "
-    "(AUPRC de 0,596 con Glasgow y 0,329 sin él).",
-    "Los cortes de riesgo (10 % y 30 %) y el umbral de alerta son propuestas del equipo y no fueron acordados con "
-    "personal clínico.",
-    "La meta de detectar al menos 70 de cada 100 fallecidos se cumple en el límite: con otros pacientes podría "
-    "quedar entre 67 y 75.",
+    "Se entrenó con datos de un solo centro hospitalario (MIMIC-III) y no se ha probado con pacientes de otras instituciones.",
+    "Con el umbral de alerta, aproximadamente 2 de cada 3 alertas corresponden a pacientes que sobreviven.",
+    "Clasifica en riesgo bajo al 17 % de los fallecidos, cuyos registros en las primeras 48 horas se asemejaban a los de sobrevivientes.",
+    "Depende en gran medida de la escala de Glasgow: sin ella, su capacidad de detección cae casi a la mitad (AUPRC de 0,596 frente a 0,329).",
+    "Los cortes de riesgo (10 % y 30 %) y el umbral de alerta (14,2 %) son propuestas académicas del equipo y no fueron consensuados con personal clínico.",
+    "La sensibilidad objetivo del 70 % se alcanza en el límite (71,4 % en prueba): en otras cohortes podría oscilar entre 67 % y 75 %.",
 ]

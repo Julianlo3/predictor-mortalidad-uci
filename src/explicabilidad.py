@@ -1,11 +1,4 @@
-"""Explicabilidad individual (Parte A: SHAP exacto) y comparación clínica frente a rangos UCI (Parte B).
-
-Módulo puro independiente de Streamlit:
-- Desenvuelve el HistGradientBoostingClassifier interno del CalibratedClassifierCV calibrado (sigmoide).
-- Calcula contribuciones locales exactas con shap.TreeExplainer (valor_base + suma(SHAP) == decision_function).
-- Traduce las 158 variables internas a etiquetas clínicas legibles en español y 13 grupos fisiológicos aditivos.
-- Calcula la posición normalizada de las variables clave del paciente respecto a rangos fisiológicos UCI.
-"""
+"""Explicabilidad local (SHAP) y comparación normalizada frente a rangos fisiológicos UCI."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,11 +8,11 @@ from src.detalle import formato_numero_es
 from src.modelo import columnas_del_modelo
 from src.referencias import VARIABLES_DETALLE
 
-# Información clínica de las 11 señales base usadas en el pipeline de Fase 3
+# Información clínica de las 11 señales base del modelo
 _SENALES_INFO: dict[str, tuple[str, str, str, int]] = {
     # prefijo: (nombre_corto, grupo_clinico, unidad, decimales)
     "gcs": ("Glasgow", "Escala de Glasgow", "pts", 1),
-    "resp_rate": ("Frec. respiratoria", "Frecuencia respiratoria", "rpm", 1),
+    "resp_rate": ("Frec. respiratoria", "Frecuencia respiratoria", "resp/min", 1),
     "temperature": ("Temperatura", "Temperatura corporal", "°C", 1),
     "spo2": ("SpO₂", "Oxigenación (SpO₂)", "%", 1),
     "shock_index": ("Índice de shock", "Índice de shock (FC/PAS)", "", 2),
@@ -67,10 +60,10 @@ _VARIABLES_ESPECIALES: dict[str, tuple[str, str, str, int]] = {
     "falta_temperatura": ("Sin dato de temperatura", "Cobertura y datos faltantes", "", 0),
     "falta_glucosa": ("Sin dato de glucosa", "Cobertura y datos faltantes", "", 0),
     "falta_signos_vitales": ("Sin signos vitales (FC)", "Cobertura y datos faltantes", "", 0),
-    "falta_ult12": ("Sin FC en últimas 12 h", "Cobertura y datos faltantes", "", 0),
+    "falta_ult12": ("Sin frec. cardíaca en últ. 12 h", "Cobertura y datos faltantes", "", 0),
 }
 
-GRUPO_COMPLEJIDAD = "Complejidad temporal (antropy)"
+GRUPO_COMPLEJIDAD = "Complejidad temporal"
 LIMITE_NORMA_VISUAL = (-0.85, 1.85)  # recorte visual del eje normalizado [0, 1] para evitar compresión por extremos
 
 

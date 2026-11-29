@@ -1,7 +1,7 @@
 """Carga del modelo, verificación del contrato de entrada y cálculo del riesgo.
 
-Los umbrales son los que se fijaron en el conjunto de validación en la Fase 4 y se evaluaron en la Fase 5.
-No se deben cambiar aquí: cualquier otro valor ya no correspondería a los resultados reportados.
+Los umbrales se fijaron sobre el conjunto de validación y se evaluaron en la cohorte de prueba;
+no deben modificarse sin repetir la calibración y evaluación completas.
 """
 from pathlib import Path
 
@@ -11,8 +11,8 @@ import pandas as pd
 
 RUTA_MODELO = Path(__file__).resolve().parents[1] / "models" / "modelo_final_calibrado.joblib"
 
-UMBRAL_ALERTA = 0.142          # recall >= 70 % en validación (Fase 4)
-CORTES_RIESGO = (0.10, 0.30)   # bajo < 10 %, medio 10-30 %, alto >= 30 % (Fase 4)
+UMBRAL_ALERTA = 0.142          # sensibilidad >= 70 % en validación
+CORTES_RIESGO = (0.10, 0.30)   # bajo < 10 %, medio 10-30 %, alto >= 30 %
 NIVELES = ("Bajo", "Medio", "Alto")
 BINARIAS_MODELO = (
     "gender_2",
@@ -36,7 +36,7 @@ def columnas_del_modelo(modelo) -> list[str]:
 
 
 def verificar_matriz_modelo(X: pd.DataFrame, columnas: list[str]) -> list[str]:
-    """Verificación interna de contrato sobre la matriz generada por el pipeline de Fase 3."""
+    """Verificación interna de contrato sobre la matriz de características del modelo."""
     errores: list[str] = []
     if X.empty:
         return ["No hay pacientes para evaluar."]

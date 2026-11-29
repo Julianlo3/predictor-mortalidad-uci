@@ -1,4 +1,4 @@
-"""Pruebas de Fase 2: metadatos individuales, resultados filtrables, contexto clínico y detalle."""
+"""Pruebas de metadatos individuales, resultados filtrables, contexto clínico y detalle."""
 from pathlib import Path
 
 import numpy as np
@@ -207,7 +207,7 @@ def test_contexto_paciente_y_tabla_detalle_cubren_avisos_y_estados(modelo, colum
     assert {"sin_glasgow", "sin_signos_vitales", "sin_complejidad", "edad_menor_15"} <= codigos_jov
     tabla_jov = tabla_variables_detalle(r.variables.loc["P-JOVEN"], ctx_jov)
     fila_edad_jov = tabla_jov[tabla_jov["Variable"] == "Edad"].iloc[0]
-    assert fila_edad_jov["Estado"] == "Fuera de dominio (< 15)"
+    assert fila_edad_jov["Estado"] == "Menor de 15 años"
     # Sin Glasgow: las filas de Glasgow deben quedar como "Sin dato"
     assert tabla_jov.loc[tabla_jov["Variable"].str.contains("Glasgow"), "Estado"].eq("Sin dato").all()
 
@@ -350,7 +350,7 @@ def test_desempate_orden_resultados_y_estilos_ui(modelo, series_ejemplo, columna
     assert "SINT-06" in html_res and "Sin Glasgow" in html_res
 
     assert "#C0392B" in _estilo_estado_detalle("Fuera del rango")
-    assert "#C0392B" in _estilo_estado_detalle("Fuera de dominio (< 15)")
+    assert "#C0392B" in _estilo_estado_detalle("Menor de 15 años")
     assert "#E08A1E" in _estilo_estado_detalle("Truncada a 90")
     assert "gray" in _estilo_estado_detalle("Sin dato")
     assert _estilo_estado_detalle("Dentro del rango") == ""

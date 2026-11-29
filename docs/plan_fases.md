@@ -13,9 +13,9 @@
 | **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | `cbb4fee` (`d4d30dd`) |
 | **Fase 2** | Resultados, detalle del paciente y umbrales | ✅ Completada | `7b6b96d` (`8aac072`) |
 | **Fase 3** | Explicabilidad por paciente (Combinada: SHAP + rangos clínicos UCI) | ✅ Completada | `b127f6a` |
-| **Fase 4** | Exportación clínica en CSV (lote e informe individual) | 🔄 Siguiente | — |
-| **Fase 5** | Rediseño visual, navegación multipágina y tono editorial sobrio | ⏳ Pendiente | — |
-| **Fase 6** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
+| **Fase 4** | Exportación clínica en CSV (lote e informe individual) | ✅ Completada | `19a96a8` |
+| **Fase 5** | Rediseño visual, navegación multipágina y tono editorial sobrio | ✅ Completada | Commit Fase 5 |
+| **Fase 6** | Validación integral, documentación final y despliegue | 🔄 Siguiente | — |
 
 ---
 
@@ -92,10 +92,10 @@
 ## Fase 4 — Exportación clínica en CSV
 **Objetivo:** consolidar y ampliar la descarga de resultados y trazabilidad exclusivamente en formato **`.csv`** (sin PDF), lista para abrir en Excel/LibreOffice o analizar externamente.
 
-### Alcance definido
-- [ ] **CSV de resultados del lote:** mantener el archivo limpio compatible (`icustay`, `Probabilidad`, `Nivel de riesgo`, `Alerta`) y añadir opción de **CSV detallado del lote** (incluyendo contexto por paciente: registros en 48 h, ventana horaria, observaciones de calidad y principales factores SHAP si se solicita).
-- [ ] **CSV individual del paciente (en *Detalle de un paciente*):** exportar en `.csv` el resumen del paciente seleccionado junto con sus aportes SHAP (por señal clínica y/o variables exactas) y sus valores frente a los rangos de referencia UCI.
-- [ ] **Compatibilidad real con Excel/herramientas de datos:** codificación UTF-8 con BOM (`utf-8-sig`) para conservar tildes y caracteres en español sin corrupción, nombres de archivo claros con `icustay` sanitizado y pruebas unitarias en casos completos, incompletos y sin Glasgow.
+### Cambios completados y validados
+- [x] `src/exportacion.py`: módulo puro con `csv_resumen_lote()` (4 columnas limpias compatibles), `csv_detallado_lote()` (registros en 48 h, ventana horaria, observaciones de calidad y variables clínicas clave), `csv_detalle_paciente()` (resumen, contexto, aportes SHAP agrupados/individuales y referencia UCI), `sanitizar_nombre_archivo()` y `serializar_csv_excel()` en UTF-8 con BOM (`utf-8-sig`).
+- [x] `src/ui/evaluar.py` y `src/ui/detalle.py`: botones de descarga CSV para resumen del lote (`resultados_riesgo.csv`), lote detallado (`resultados_detallados.csv`) e informe individual (`detalle_paciente_<icustay>.csv`).
+- [x] `tests/test_exportacion.py`: 4 pruebas nuevas validando sanitización de nombres, BOM UTF-8 con tildes/símbolos, esquemas de lote resumido y detallado, e informe individual completo, sin Glasgow y sin metadatos/explicación (**52/52 pruebas aprobadas**).
 
 **Criterio de validación:** generación y descarga `.csv` verificadas en casos completos y con datos faltantes, más pruebas automatizadas en verde → **commit de Fase 4**.
 
@@ -104,17 +104,13 @@
 ## Fase 5 — Rediseño visual, navegación multipágina y tono editorial sobrio
 **Objetivo:** elevar la calidad visual y de experiencia de usuario de toda la aplicación, eliminar cualquier rasgo visual o de redacción que parezca generado por IA y reorganizar la interfaz con una **barra lateral multipágina** clara y útil.
 
-### Alcance definido
-- [ ] **Barra lateral con navegación multipágina (`st.navigation`):** sustituir las pestañas superiores monolíticas por páginas enfocadas y coherentes:
-  1. **Inicio:** presentación sobria del proyecto académico (Universidad del Cauca, CRISP-DM, MIMIC-III), objetivo, flujo de uso en 3 pasos, aviso de alcance clínico-académico y accesos directos al predictor y a las variables.
-  2. **Predictor:** evaluación de pacientes (ingreso manual multipaciente + carga de CSV original), métricas del lote, filtros rápidos, tabla de resultados y descargas CSV, con salto directo al detalle del paciente.
-  3. **Detalle y explicabilidad:** inspección individual del paciente (probabilidad frente a umbrales, contexto de registros y avisos, explicabilidad local SHAP, comparación frente a rangos fisiológicos UCI y descarga CSV individual).
-  4. **Variables y formatos:** referencia completa de las 18 columnas originales del dataset, rangos fisiológicos aceptados, explicación del cálculo automático de las 158 variables internas, reglas de nulos/edad > 90/columnas ignoradas y descarga directa de plantilla y ejemplos sintéticos.
-  5. **Sobre el modelo:** desempeño en el conjunto de prueba (3.171 estancias), calibración y umbrales de la Fase 4, importancia global por permutación, metodología y limitaciones.
-- [ ] **Limpieza estética y de tono (cero aspecto de «app generada por IA»):**
-  - Retirar emojis decorativos de botones, títulos y avisos (`🧪`, `➕`, `💾`, `📊`, `✏️`, `🗑️`, `🧹`, `📖`, `📄`, `⚠️`, `🏥`), usando texto limpio e íconos sobrios cuando aporten claridad real.
-  - Reescribir microcopys largos o robóticos con español académico/clínico natural, preciso y conciso.
-- [ ] **Refinamiento visual e identidad coherente:** jerarquía tipográfica limpia, tarjetas y divisores consistentes, CSS mínimo y mantenible sobre `.streamlit/config.toml`, estados vacíos claros y validación responsive en escritorio y móvil.
+### Cambios completados y validados
+- [x] `docs/informe_fase5_ux_contenido.md`: informe consolidado a partir de dos auditorías paralelas (arquitectura UX/navegación y auditoría editorial/contenido).
+- [x] `.streamlit/config.toml` + `src/ui/estilos.py`: paleta hospitalaria-académica nativa de Streamlit 1.67, sidebar diferenciada, tarjetas `border=True`, badges nativos y CSS mínimo (`max-width: 1180px`, franja académica sobria sin banner amarillo invasivo).
+- [x] `app.py` + `src/ui/comunes.py` + `src/ui/inicio.py` + `src/ui/variables.py`: arquitectura multipágina con `st.navigation` en 2 grupos y 5 páginas (**Inicio**, **Predictor**, **Detalle y explicabilidad**, **Variables y formatos**, **Sobre el modelo**), persistencia de borrador y selección entre páginas, y barra lateral dinámica compacta.
+- [x] `src/ui/evaluar.py`, `src/ui/detalle.py` y `src/ui/sobre_modelo.py`: eliminación total de los 15 emojis decorativos, jerarquía limpia de botones (un solo `primary` por flujo), confirmación con `st.popover` para *Vaciar lista*, avisos agrupados, salto directo al detalle del paciente, estado vacío con CTAs, nota técnica SHAP plegable e importancia global traducida a español.
+- [x] `src/referencias.py`, `src/detalle.py`, `src/formulario.py`, `src/explicabilidad.py`, `src/series.py`, `src/exportacion.py`, `src/modelo.py`, `src/caracteristicas.py`: limpieza de jerga interna (`antropy`, `log-odds`, `nulos`, `Fuera de dominio`, referencias a fases) y comentarios redundantes.
+- [x] `tests/test_ui_fase5.py` + actualización de `tests/test_detalle.py`: verificación de las 18 columnas en `Variables`, suma exacta de 158 características, traducción de importancia global y cero emojis decorativos (**55/55 pruebas aprobadas**).
 
 **Criterio de validación:** navegación fluida entre páginas conservando estado de sesión, revisión estética/editorial completa y suite de pruebas en verde → **commit de Fase 5**.
 
