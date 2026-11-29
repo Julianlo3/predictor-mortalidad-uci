@@ -1,8 +1,13 @@
 """Pestaña «Evaluar pacientes»: formulario manual multipaciente (tabla horaria) y carga CSV."""
-import numpy as np
 import pandas as pd
 import streamlit as st
 
+from src.detalle import (
+    csv_exportar_resultados,
+    formato_porcentaje,
+    ordenar_y_filtrar_resultados,
+    resumen_lote_resultados,
+)
 from src.formulario import (
     ESPECIFICACION_TABLA,
     MIN_REGISTROS_FORMULARIO,
@@ -13,7 +18,7 @@ from src.formulario import (
     tabla_desde_serie_ejemplo,
     tabla_inicial_vacia,
 )
-from src.modelo import NIVELES
+from src.modelo import NIVELES, UMBRAL_ALERTA
 from src.series import COLUMNAS_SERIE, MEDICIONES, ORDEN_PLANTILLA, leer_csv_series
 from src.ui.comunes import (
     COLORES,
@@ -362,6 +367,20 @@ def _render_csv(modelo) -> None:
         evaluar_series_y_guardar(modelo, datos, f"archivo CSV «{archivo.name}»")
 
 
+def _estilo_tabla_resultados(tabla: pd.DataFrame):
+    styler = (
+        tabla.style.format({"Probabilidad": formato_porcentaje})
+        .map(lambda v: f"color: {COLORES.get(v, 'inherit')}; font-weight: 600", subset=["Nivel de riesgo"])
+        .map(lambda v: "font-weight: 600" if v == "Sí" else "color: gray", subset=["Alerta"])
+    )
+    if "Observaciones" in tabla.columns:
+        styler = styler.map(
+            lambda v: "color: gray" if v == "—" else "color: #8A5300",
+            subset=["Observaciones"],
+        )
+    return styler
+
+
 def _render_resultados() -> None:
     for e in st.session_state.get("errores", []):
         st.error(e)
@@ -373,30 +392,68 @@ def _render_resultados() -> None:
         st.caption("Ingrese los datos o cargue los pacientes de ejemplo para ver los resultados.")
         return
 
+    meta = st.session_state.get("meta")
+    resumen = resumen_lote_resultados(pred, meta)
+
     st.subheader("2. Resultados")
     st.caption(f"Origen: {st.session_state['origen']}")
-    conteo = pred["nivel_riesgo"].value_counts()
     m = st.columns(4)
-    m[0].metric("Pacientes evaluados", len(pred))
+    m[0].metric("Pacientes evaluados", resumen["total"])
     for i, nivel in enumerate(NIVELES, start=1):
-        m[i].metric(f"Riesgo {nivel.lower()}", int(conteo.get(nivel, 0)))
-    st.markdown(f"**Pacientes con alerta:** {int(pred['alerta'].sum())} de {len(pred)}")
+        m[i].metric(f"Riesgo {nivel.lower()}", resumen["por_nivel"][nivel])
 
-    tabla = pd.DataFrame({
-        "Probabilidad": pred["probabilidad"],
-        "Nivel de riesgo": pred["nivel_riesgo"],
-        "Alerta": np.where(pred["alerta"], "Sí", "No"),
-    }, index=pred.index).sort_values("Probabilidad", ascending=False)
-    st.dataframe(
-        tabla.style.format({"Probabilidad": "{:.1%}"})
-        .map(lambda v: f"color: {COLORES.get(v, 'inherit')}; font-weight: 600", subset=["Nivel de riesgo"]),
-        use_container_width=True,
+    detalle_medio = ""
+    if resumen["medio_sin_alerta"] > 0:
+        detalle_medio = (
+            f" · {resumen['medio_sin_alerta']} en riesgo medio sin alerta "
+            f"(< {formato_porcentaje(UMBRAL_ALERTA)})"
+        )
+    st.markdown(
+        f"**Pacientes con alerta (≥ {formato_porcentaje(UMBRAL_ALERTA)}):** "
+        f"{resumen['con_alerta']} de {resumen['total']}{detalle_medio}"
     )
 
-    salida = tabla.reset_index().rename(columns={"index": "icustay"})
-    salida["Probabilidad"] = salida["Probabilidad"].round(4)
+    niveles_sel: list[str] | None = None
+    solo_alerta = False
+    if len(pred) > 1:
+        f1, f2 = st.columns([3, 1], vertical_alignment="bottom")
+        niveles_sel = f1.multiselect(
+            "Filtrar por nivel de riesgo",
+            list(NIVELES),
+            default=list(NIVELES),
+            key="res_filtro_niveles",
+        )
+        solo_alerta = f2.checkbox("Solo con alerta", value=False, key="res_solo_alerta")
+
+    tabla = ordenar_y_filtrar_resultados(pred, meta=meta, niveles=niveles_sel, solo_alerta=solo_alerta)
+    if tabla.empty:
+        st.info("Ningún paciente coincide con los filtros seleccionados. Ajuste los filtros para ver resultados.")
+    else:
+        if len(tabla) < len(pred):
+            st.caption(f"Mostrando {len(tabla)} de {len(pred)} pacientes evaluados.")
+        config_res = {
+            "Registros (48 h)": st.column_config.NumberColumn(
+                "Registros (48 h)",
+                help="Cantidad de registros temporales válidos usados en las primeras 48 horas.",
+                format="%d",
+            ),
+            "Observaciones": st.column_config.TextColumn(
+                "Observaciones",
+                help="Alertas de calidad de datos para este paciente (consulte el detalle en la siguiente pestaña).",
+            ),
+        }
+        st.dataframe(
+            _estilo_tabla_resultados(tabla),
+            use_container_width=True,
+            column_config=config_res,
+        )
+
+    salida = csv_exportar_resultados(pred)
+    etiqueta_csv = (
+        "Descargar todos los resultados (CSV)" if len(tabla) < len(pred) else "Descargar resultados (CSV)"
+    )
     st.download_button(
-        "Descargar resultados (CSV)",
+        etiqueta_csv,
         salida.to_csv(index=False).encode("utf-8"),
         file_name="resultados_riesgo.csv",
         mime="text/csv",

@@ -10,9 +10,9 @@
 | Fase | Nombre | Estado | Commit |
 |---|---|---|---|
 | **Fase 0** | Documentación base, contexto del dataset y auditoría arquitectónica | ✅ Completada | `e76710e` |
-| **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | Commit Fase 1 |
-| **Fase 2** | Resultados, detalle del paciente y umbrales *(parcialmente adelantada en Fase 1)* | 🔄 Siguiente | — |
-| **Fase 3** | Explicabilidad por paciente | ⏳ Pendiente | — |
+| **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | `cbb4fee` (`d4d30dd`) |
+| **Fase 2** | Resultados, detalle del paciente y umbrales | ✅ Completada | Commit Fase 2 |
+| **Fase 3** | Explicabilidad por paciente | 🔄 Siguiente | — |
 | **Fase 4** | Exportación y reporte clínico (CSV / PDF) | ⏳ Pendiente | — |
 | **Fase 5** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
 
@@ -64,12 +64,14 @@
 ## Fase 2 — Resultados, detalle del paciente y umbrales
 **Objetivo:** pulir la vista de resultados y el detalle individual para dar trazabilidad clínica clara por paciente.
 
-### Pendiente por implementar en esta fase
-- [ ] Mostrar en *Detalle de un paciente* contexto individual útil: número de registros horarios usados en 48 h, aviso específico si tuvo `< 20` registros (sin medidas de complejidad `antropy`) y aviso si la edad fue truncada a 90 años (o si es `< 15` años).
-- [ ] Revisar y validar la tabla de resultados y el detalle en pantallas amplias y angostas (incluyendo casos con varios pacientes, datos muy incompletos y sin Glasgow).
-- [ ] Añadir pruebas de soporte para la lógica de resumen/contexto del detalle.
+### Cambios completados y validados
+- [x] `src/series.py` + `src/ui/comunes.py`: `ResultadoSeries.metadatos` con trazabilidad individual por `icustay` (registros válidos en 48 h deduplicados, ventana horaria `hora_min`–`hora_max`, edad original y banderas `> 90` / `< 15`, filas descartadas fuera de 0–48 h, conteo individual de presión invertida y valores fuera de rango fisiológico, señales clínicas medidas, `< 20` registros sin `antropy`, ausencia de Glasgow, ausencia de últimas 12 h y ausencia de signos vitales).
+- [x] `src/detalle.py`: módulo puro (sin dependencia de Streamlit) para ordenamiento/filtrado de resultados, CSV limpio compatible (4 columnas), etiquetas de observaciones, selector ordenado por riesgo, resumen de contexto clínico individual (con fallback sin metadatos y distinción entre ausencia total de registros `> 36 h` vs. falta de FC en últimas 12 h) y tabla de variables clave en español.
+- [x] `src/ui/evaluar.py`: métricas de lote con desglose de riesgo medio sin alerta (`10–14,2 %`), filtros rápidos (nivel de riesgo + «Solo con alerta»), columnas de contexto (`Registros (48 h)`, `Observaciones`) y descarga CSV completa compatible.
+- [x] `src/ui/detalle.py`: selector ordenado de mayor a menor probabilidad, gráfico Plotly responsive sin solapamientos ni recortes en los extremos, tarjeta de contexto de datos (registros, ventana cubierta, variables clave) y avisos individuales específicos; preservada tabla estática legible en pantallas angostas.
+- [x] `tests/test_detalle.py`: 15 pruebas nuevas cubriendo metadatos, casos límite (paciente muy incompleto, sin Glasgow, `< 20` registros, edad `> 90` y `< 15`, paciente omitido por `> 48 h`, falta parcial de FC en últimas 12 h), filtros, CSV, estilos y gráfico Plotly (**40/40 pruebas aprobadas**).
 
-**Criterio de validación:** pruebas automatizadas en verde y revisión visual en Streamlit → **commit de Fase 2**.
+**Criterio de validación:** pruebas automatizadas en verde (40/40) y verificación del arranque en Streamlit → **commit de Fase 2**.
 
 ---
 
