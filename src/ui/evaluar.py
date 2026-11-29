@@ -2,7 +2,9 @@
 import pandas as pd
 import streamlit as st
 
+from src.caracteristicas import MIN_PUNTOS
 from src.detalle import (
+    MIN_REGISTROS_EVOLUCION,
     construir_opciones_pacientes,
     formato_porcentaje,
     ordenar_y_filtrar_resultados,
@@ -18,6 +20,7 @@ from src.formulario import (
     tabla_desde_serie_ejemplo,
 )
 from src.modelo import NIVELES, UMBRAL_ALERTA
+from src.referencias import AVISO_FORMULARIO
 from src.series import MEDICIONES, leer_csv_series
 from src.ui.comunes import (
     COLORES,
@@ -177,6 +180,8 @@ def _render_formulario(modelo) -> None:
             f"Registre las mediciones de las primeras 48 horas (mínimo {MIN_REGISTROS_FORMULARIO} momentos distintos "
             "por paciente). Puede dejar en blanco cualquier variable no medida en esa hora."
         )
+
+        st.warning(AVISO_FORMULARIO)
 
         if mensaje := st.session_state.pop("f_mensaje_ok", None):
             st.success(mensaje)
@@ -440,6 +445,20 @@ def _estilo_tabla_resultados(tabla: pd.DataFrame):
     return styler
 
 
+def texto_lote_pocos_registros(resumen: dict) -> str | None:
+    """Advertencia general cuando el lote incluye pacientes con muy pocos registros."""
+    pocos, muy_pocos = resumen["pocos_registros"], resumen["sin_evolucion"]
+    if not pocos:
+        return None
+    texto = (
+        f"Pacientes con menos de {MIN_PUNTOS} registros: {pocos} de {resumen['total']}. Sus resultados son menos "
+        "confiables, y un riesgo bajo no significa que el paciente esté bien."
+    )
+    if muy_pocos:
+        texto += f" De ellos, {muy_pocos} con menos de {MIN_REGISTROS_EVOLUCION} registros: son los menos confiables."
+    return texto + " Consulte la advertencia de cada paciente en su detalle."
+
+
 def _render_resultados() -> None:
     pred = st.session_state.get("pred")
     if pred is None:
@@ -462,6 +481,9 @@ def _render_resultados() -> None:
             on_click=limpiar_resultado,
             use_container_width=True,
         )
+
+    if advertencia := texto_lote_pocos_registros(resumen):
+        st.warning(advertencia)
 
     avisos = st.session_state.get("avisos", [])
     if len(avisos) == 1:
@@ -546,7 +568,7 @@ def _render_resultados() -> None:
         "Inspeccionar paciente en detalle",
         posiciones,
         format_func=lambda i: etiquetas_por_pos[i],
-        key="w_salto_detalle",
+        key=f"w_salto_detalle_{st.session_state.get('lote_version', 0)}",
     )
     if j2.button(
         "Abrir detalle y explicabilidad",
@@ -602,7 +624,7 @@ def render_predictor(modelo=None) -> None:
         "Método de ingreso",
         MODOS,
         default=modo_actual,
-        help="Ambos métodos usan las mismas mediciones por hora y producen resultados equivalentes.",
+        help="Con las mismas mediciones, ambos métodos dan el mismo resultado. Si ingresa solo algunas horas, el resultado es aproximado.",
     )
     if modo is None:
         modo = modo_actual

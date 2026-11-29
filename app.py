@@ -62,6 +62,9 @@ pagina_actual = st.navigation(
     }
 )
 
+# La página se ejecuta primero para que la barra lateral muestre el lote recién evaluado.
+pagina_actual.run()
+
 with st.sidebar:
     st.html(svg_marca_sidebar())
     st.divider()
@@ -105,5 +108,3 @@ with st.sidebar:
         "<div class='uci-sidebar-meta'>Universidad del Cauca · Inteligencia de Datos<br>"
         "Uso académico, no clínico.</div>"
     )
-
-pagina_actual.run()

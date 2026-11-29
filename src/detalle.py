@@ -11,6 +11,7 @@ from src.series import EDAD_MAX_ENTRENAMIENTO, EDAD_MIN_ADULTO, MEDICIONES
 
 MORTALIDAD_POR_NIVEL = {"Bajo": "3,8 %", "Medio": "18,5 %", "Alto": "51,1 %"}
 UMBRAL_DATOS_INCOMPLETOS = 5  # menos de 5 de las 11 variables clave con dato
+MIN_REGISTROS_EVOLUCION = 3   # con menos registros no se puede ver cómo evolucionó el paciente
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,22 @@ def describir_zona_riesgo(probabilidad: float, nivel: str, alerta: bool) -> str:
     return (
         f"Riesgo alto (≥ {alto_txt}) con alerta: supera el umbral de alerta ({alerta_txt}) "
         f"y el corte de riesgo alto ({alto_txt})."
+    )
+
+
+def texto_pocos_registros(n_registros: int) -> str:
+    """Advertencia de confiabilidad según la evidencia disponible para esa cantidad de registros."""
+    inicio = f"Este paciente tiene {n_registros} registro(s) en 48 h (menos de {MIN_PUNTOS}). "
+    if n_registros < MIN_REGISTROS_EVOLUCION:
+        return inicio + (
+            "El resultado es poco confiable: con menos de 3 registros, en la evaluación recibieron alerta solo "
+            "26 de 63 fallecidos (41 %), frente al 77 % con 20 registros o más. Un riesgo bajo no significa que "
+            "el paciente esté bien."
+        )
+    return inicio + (
+        "El resultado es aproximado: no se calculan las medidas de complejidad temporal y hubo muy pocos "
+        "pacientes con 3 a 19 registros para medir bien el desempeño. Un riesgo bajo no significa que el "
+        "paciente esté bien."
     )
 
 
@@ -200,8 +217,12 @@ def resumen_lote_resultados(pred: pd.DataFrame, meta: pd.DataFrame | None = None
     es_alerta = pred["alerta"].astype(bool)
 
     con_observaciones = 0
+    pocos_registros = 0
+    sin_evolucion = 0
     if meta is not None and len(meta) == len(pred):
         con_observaciones = sum(1 for i in range(len(meta)) if observaciones_paciente(meta.iloc[i]))
+        pocos_registros = int((meta["n_registros"] < MIN_PUNTOS).sum())
+        sin_evolucion = int((meta["n_registros"] < MIN_REGISTROS_EVOLUCION).sum())
 
     return {
         "total": len(pred),
@@ -210,6 +231,8 @@ def resumen_lote_resultados(pred: pd.DataFrame, meta: pd.DataFrame | None = None
         "medio_sin_alerta": int((es_medio & ~es_alerta).sum()),
         "medio_con_alerta": int((es_medio & es_alerta).sum()),
         "con_observaciones": con_observaciones,
+        "pocos_registros": pocos_registros,
+        "sin_evolucion": sin_evolucion,
     }
 
 
@@ -302,13 +325,9 @@ def resumen_contexto_paciente(
         ))
     if sin_complejidad and n_registros is not None:
         avisos.append(AvisoClinico(
-            nivel="info",
+            nivel="warning",
             codigo="sin_complejidad",
-            texto=(
-                f"Este paciente tiene {n_registros} registro(s) en 48 h (menos de {MIN_PUNTOS}). Con tan pocos "
-                "puntos no se calculan las medidas de complejidad temporal y quedan sin dato, igual que en el "
-                "entrenamiento."
-            ),
+            texto=texto_pocos_registros(n_registros),
         ))
     if edad_truncada and edad_original is not None:
         avisos.append(AvisoClinico(

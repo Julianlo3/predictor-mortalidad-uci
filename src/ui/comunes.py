@@ -46,6 +46,8 @@ def asegurar_estado_sesion() -> None:
         st.session_state["res_filtros"] = {"niveles": list(NIVELES), "solo_alerta": False}
     if "detalle_paciente_id" not in st.session_state:
         st.session_state["detalle_paciente_id"] = None
+    if "lote_version" not in st.session_state:
+        st.session_state["lote_version"] = 0
 
 
 def registrar_paginas(paginas: dict) -> None:
@@ -94,6 +96,8 @@ def evaluar_series_y_guardar(modelo, df: pd.DataFrame, origen: str) -> bool:
         st.session_state["meta"] = r.metadatos
         st.session_state["pred"] = pred
         st.session_state["origen"] = origen
+        # El selector de pacientes usa este número en su clave para no conservar la selección del lote anterior
+        st.session_state["lote_version"] = st.session_state.get("lote_version", 0) + 1
         opciones = construir_opciones_pacientes(pred)
         st.session_state["detalle_paciente_id"] = str(pred.index[opciones[0][0]]) if opciones else None
         return True

@@ -56,6 +56,13 @@ AVISO = (
     "en otros hospitales."
 )
 
+AVISO_FORMULARIO = (
+    "Con pocas horas, el resultado es aproximado. En una simulación con pacientes de prueba, 1 de cada 5 cambió "
+    "de nivel de riesgo al usar solo las 5 horas guía en lugar de su CSV completo. Con 24 horas cambió 1 de cada 8 "
+    "y recibió alerta el 69 % de los fallecidos, frente al 77 % con el CSV completo. Para obtener el resultado más "
+    "fiel, cargue un CSV con todas las mediciones."
+)
+
 LIMITACIONES = [
     "Se entrenó con datos de un solo centro hospitalario (MIMIC-III) y no se ha probado con pacientes de otras instituciones.",
     "Con el umbral de alerta, aproximadamente 2 de cada 3 alertas corresponden a pacientes que sobreviven.",
@@ -63,4 +70,6 @@ LIMITACIONES = [
     "Depende en gran medida de la escala de Glasgow: sin ella, su capacidad de detección cae casi a la mitad (AUPRC de 0,596 frente a 0,329).",
     "Los cortes de riesgo (10 % y 30 %) y el umbral de alerta (14,2 %) son propuestas académicas del equipo y no fueron consensuados con personal clínico.",
     "La sensibilidad objetivo del 70 % se alcanza en el límite (71,4 % en prueba): en otras cohortes podría oscilar entre 67 % y 75 %.",
+    "Es poco confiable con muy pocos datos: con menos de 20 registros recibió alerta el 39 % de los fallecidos (26 de 66), frente al 77 % con 20 o más (273 de 353). Casi todas esas estancias tenían un solo registro.",
+    "Ingresar pocas horas en el formulario da un resultado aproximado: en una simulación con las 5 horas guía, 1 de cada 5 pacientes cambió de nivel de riesgo frente a su CSV completo.",
 ]

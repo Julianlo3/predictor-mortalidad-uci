@@ -16,6 +16,8 @@ _TITULOS_LIMITACIONES = (
     "Dependencia de Glasgow",
     "Cortes académicos",
     "Margen de sensibilidad",
+    "Pocos registros",
+    "Formulario aproximado",
 )
 
 
