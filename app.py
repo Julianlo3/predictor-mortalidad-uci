@@ -48,7 +48,7 @@ with tab_evaluar:
     render_tab_evaluar(obtener_modelo())
 
 with tab_detalle:
-    render_tab_detalle()
+    render_tab_detalle(obtener_modelo())
 
 with tab_modelo:
     render_tab_sobre_modelo()
