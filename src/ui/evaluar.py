@@ -16,7 +16,6 @@ from src.formulario import (
     guardar_paciente_manual,
     resumen_pacientes_manuales,
     tabla_desde_serie_ejemplo,
-    tabla_inicial_vacia,
 )
 from src.modelo import NIVELES, UMBRAL_ALERTA
 from src.series import MEDICIONES, leer_csv_series
@@ -32,7 +31,7 @@ from src.ui.comunes import (
     limpiar_resultado,
     obtener_modelo,
 )
-from src.ui.estilos import encabezado_pagina
+from src.ui.estilos import barra_proporcion_riesgo, encabezado_pagina, tarjeta_kpi
 
 MODOS = ("Ingreso manual", "Archivo CSV")
 
@@ -154,12 +153,13 @@ def _render_formulario(modelo) -> None:
     editando = st.session_state["f_editando"]
 
     with st.container(border=True):
-        h1, h2, h3 = st.columns([2.4, 1.3, 1.0], vertical_alignment="center")
+        h1, h2, h3 = st.columns([2.3, 1.4, 1.0], vertical_alignment="center")
         with h1:
-            st.markdown("**Datos del paciente y mediciones por hora**")
+            st.markdown("**:material/edit_note: Datos del paciente y mediciones por hora**")
         h2.button(
             "Cargar paciente de ejemplo",
             type="tertiary",
+            icon=":material/person_add:",
             on_click=_llenar_formulario_ejemplo,
             use_container_width=True,
             help="Carga en el editor un caso simulado de ejemplo (no corresponde a un paciente real).",
@@ -167,6 +167,7 @@ def _render_formulario(modelo) -> None:
         h3.button(
             "Limpiar editor",
             type="tertiary",
+            icon=":material/restart_alt:",
             on_click=_limpiar_editor_click,
             use_container_width=True,
             help="Limpia los campos del editor sin eliminar los pacientes ya guardados en la lista.",
@@ -244,7 +245,7 @@ def _render_formulario(modelo) -> None:
             hide_index=True,
         )
 
-        # Persistir borrador para que no se pierda al visitar otras páginas
+        # Persistir borrador para conservar datos al visitar otras páginas
         st.session_state["f_borrador"] = {
             "id_paciente": id_paciente,
             "age": age,
@@ -265,14 +266,26 @@ def _render_formulario(modelo) -> None:
         clic_calcular_rapido = False
         if editando:
             e1, e2 = st.columns([2, 1])
-            clic_guardar = e1.button("Guardar cambios", type="secondary", use_container_width=True)
-            e2.button("Cancelar edición", type="tertiary", on_click=_limpiar_editor_click, use_container_width=True)
+            clic_guardar = e1.button(
+                "Guardar cambios", type="secondary", icon=":material/save:", use_container_width=True
+            )
+            e2.button(
+                "Cancelar edición",
+                type="tertiary",
+                icon=":material/close:",
+                on_click=_limpiar_editor_click,
+                use_container_width=True,
+            )
         elif not pacientes:
             a1, a2 = st.columns(2)
-            clic_guardar = a1.button("Guardar en la lista", type="secondary", use_container_width=True)
-            clic_calcular_rapido = a2.button("Calcular riesgo", type="primary", use_container_width=True)
+            clic_guardar = a1.button(
+                "Guardar en la lista", type="secondary", icon=":material/save:", use_container_width=True
+            )
+            clic_calcular_rapido = a2.button(
+                "Calcular riesgo", type="primary", icon=":material/calculate:", use_container_width=True
+            )
         else:
-            clic_guardar = st.button("Guardar en la lista", type="secondary")
+            clic_guardar = st.button("Guardar en la lista", type="secondary", icon=":material/save:")
 
         if clic_guardar:
             id_guardado, errores = guardar_paciente_manual(
@@ -291,11 +304,11 @@ def _render_formulario(modelo) -> None:
     clic_calcular_lote = False
     if pacientes:
         with st.container(border=True):
-            st.markdown(f"**Pacientes en lista ({len(pacientes)})**")
+            st.markdown(f"**:material/groups: Pacientes en lista ({len(pacientes)})**")
             st.dataframe(resumen_pacientes_manuales(pacientes), use_container_width=True, hide_index=True)
 
             ids_guardados = list(pacientes.keys())
-            s1, s2, s3, s4 = st.columns([2.2, 0.9, 0.9, 1.1], vertical_alignment="bottom")
+            s1, s2, s3, s4 = st.columns([2.1, 0.95, 0.95, 1.15], vertical_alignment="bottom")
             seleccionado = s1.selectbox(
                 "Paciente guardado",
                 ids_guardados,
@@ -305,6 +318,7 @@ def _render_formulario(modelo) -> None:
             s2.button(
                 "Editar",
                 type="secondary",
+                icon=":material/edit:",
                 on_click=_cargar_paciente_en_editor,
                 args=(seleccionado,),
                 use_container_width=True,
@@ -313,12 +327,13 @@ def _render_formulario(modelo) -> None:
             s3.button(
                 "Eliminar",
                 type="tertiary",
+                icon=":material/delete:",
                 on_click=_eliminar_paciente_seleccionado,
                 use_container_width=True,
                 help="Elimina el paciente seleccionado de la lista.",
             )
             with s4:
-                with st.popover("Vaciar lista", use_container_width=True):
+                with st.popover("Vaciar lista", icon=":material/delete_sweep:", use_container_width=True):
                     st.caption("Se eliminarán todos los pacientes manuales y los resultados en pantalla.")
                     st.button(
                         "Confirmar vaciado",
@@ -330,6 +345,7 @@ def _render_formulario(modelo) -> None:
             clic_calcular_lote = st.button(
                 f"Calcular riesgo del lote ({len(pacientes)})",
                 type="primary",
+                icon=":material/calculate:",
                 use_container_width=True,
                 help="Evalúa todos los pacientes en la lista (si el editor tiene datos nuevos, también se validan e incluyen).",
             )
@@ -340,7 +356,6 @@ def _render_formulario(modelo) -> None:
                 pacientes, id_paciente, age, gender, weight, tabla_editada, editando_id=editando
             )
             if errores:
-                st.session_state["errores_entrada"] = errores
                 limpiar_resultado()
                 st.session_state["errores_entrada"] = errores
                 st.rerun()
@@ -366,7 +381,7 @@ def _render_formulario(modelo) -> None:
 
 def _render_csv(modelo) -> None:
     with st.container(border=True):
-        st.markdown("**Cargar archivo CSV con mediciones por hora**")
+        st.markdown("**:material/upload_file: Cargar archivo CSV con mediciones por hora**")
         st.caption(
             "Suba un archivo `.csv` con una fila por momento de registro en las primeras 48 horas. "
             "Columnas obligatorias: `hours`, `age` y `gender` (incluya `icustay` para evaluar varios pacientes)."
@@ -377,18 +392,20 @@ def _render_csv(modelo) -> None:
             label_visibility="collapsed",
             key="subida_csv",
         )
-        b1, b2, b3 = st.columns([1.2, 1.3, 1.0])
+        b1, b2, b3 = st.columns([1.2, 1.35, 1.0])
         b1.download_button(
             "Descargar plantilla CSV",
             PLANTILLA_SERIES.read_bytes(),
             file_name="plantilla_series_horarias.csv",
             mime="text/csv",
+            icon=":material/download:",
             use_container_width=True,
             help="Plantilla CSV vacía con las 18 columnas compatibles con MIMIC-III.",
         )
         if b2.button(
             "Cargar pacientes de ejemplo",
             type="secondary",
+            icon=":material/science:",
             use_container_width=True,
             help="Evalúa 12 casos simulados de prueba (no corresponden a pacientes reales).",
         ):
@@ -397,6 +414,7 @@ def _render_csv(modelo) -> None:
         if b3.button(
             "Ver guía de columnas",
             type="tertiary",
+            icon=":material/menu_book:",
             use_container_width=True,
         ):
             ir_a("variables")
@@ -434,10 +452,16 @@ def _render_resultados() -> None:
     st.divider()
     r_izq, r_der = st.columns([3, 1], vertical_alignment="center")
     with r_izq:
-        st.markdown("### Resultados de la evaluación")
+        st.markdown("### :material/assessment: Resultados de la evaluación")
         st.caption(f"Origen: {st.session_state['origen']}")
     with r_der:
-        st.button("Limpiar resultados", type="tertiary", on_click=limpiar_resultado, use_container_width=True)
+        st.button(
+            "Limpiar resultados",
+            type="tertiary",
+            icon=":material/close:",
+            on_click=limpiar_resultado,
+            use_container_width=True,
+        )
 
     avisos = st.session_state.get("avisos", [])
     if len(avisos) == 1:
@@ -446,14 +470,21 @@ def _render_resultados() -> None:
         with st.expander(f"Avisos de procesamiento y limpieza ({len(avisos)})", expanded=False):
             st.markdown("\n".join(f"- {a}" for a in avisos))
 
+    n_bajo = resumen["por_nivel"]["Bajo"]
+    n_medio = resumen["por_nivel"]["Medio"]
+    n_alto = resumen["por_nivel"]["Alto"]
+
     cols_kpi = st.columns(4)
     with cols_kpi[0]:
-        with st.container(border=True):
-            st.metric("Pacientes evaluados", resumen["total"])
-    for i, nivel in enumerate(NIVELES, start=1):
-        with cols_kpi[i]:
-            with st.container(border=True):
-                st.metric(f"Riesgo {nivel.lower()}", resumen["por_nivel"][nivel])
+        tarjeta_kpi("Pacientes evaluados", resumen["total"], "Lote actual", acento="#0F6CBD")
+    with cols_kpi[1]:
+        tarjeta_kpi("Riesgo bajo", n_bajo, "< 10,0 %", acento="#2E8B57", colorear_valor=True)
+    with cols_kpi[2]:
+        tarjeta_kpi("Riesgo medio", n_medio, "10,0 – 30,0 %", acento="#E08A1E", colorear_valor=True)
+    with cols_kpi[3]:
+        tarjeta_kpi("Riesgo alto", n_alto, "≥ 30,0 %", acento="#C0392B", colorear_valor=True)
+
+    barra_proporcion_riesgo(n_bajo, n_medio, n_alto)
 
     detalle_medio = ""
     if resumen["medio_sin_alerta"] > 0:
@@ -507,18 +538,22 @@ def _render_resultados() -> None:
             column_config=config_res,
         )
 
-    # Salto directo al detalle del paciente seleccionado
     opciones = construir_opciones_pacientes(pred)
     posiciones = [pos for pos, _ in opciones]
     etiquetas_por_pos = dict(opciones)
-    j1, j2 = st.columns([2.5, 1.3], vertical_alignment="bottom")
+    j1, j2 = st.columns([2.4, 1.4], vertical_alignment="bottom")
     pos_elegida = j1.selectbox(
         "Inspeccionar paciente en detalle",
         posiciones,
         format_func=lambda i: etiquetas_por_pos[i],
         key="w_salto_detalle",
     )
-    if j2.button("Abrir detalle y explicabilidad", type="primary", use_container_width=True):
+    if j2.button(
+        "Abrir detalle y explicabilidad",
+        type="primary",
+        icon=":material/person_search:",
+        use_container_width=True,
+    ):
         abrir_detalle_paciente(str(pred.index[pos_elegida]))
 
     salida_resumen = csv_resumen_lote(pred)
@@ -532,6 +567,7 @@ def _render_resultados() -> None:
         serializar_csv_excel(salida_resumen),
         file_name="resultados_riesgo.csv",
         mime="text/csv",
+        icon=":material/download:",
         use_container_width=True,
         help="Archivo CSV con 4 columnas: icustay, Probabilidad, Nivel de riesgo y Alerta.",
     )
@@ -540,6 +576,7 @@ def _render_resultados() -> None:
         serializar_csv_excel(salida_detallada),
         file_name="resultados_detallados.csv",
         mime="text/csv",
+        icon=":material/download:",
         use_container_width=True,
         help="Incluye registros en 48 h, ventana horaria, observaciones de calidad y variables clínicas clave.",
     )
@@ -549,7 +586,7 @@ def render_predictor(modelo=None) -> None:
     if modelo is None:
         modelo = obtener_modelo()
 
-    top_izq, top_der = st.columns([3.2, 1.1], vertical_alignment="bottom")
+    top_izq, top_der = st.columns([3.2, 1.15], vertical_alignment="bottom")
     with top_izq:
         encabezado_pagina(
             "Evaluación",
@@ -557,7 +594,7 @@ def render_predictor(modelo=None) -> None:
             "Ingrese pacientes manualmente por hora o cargue un archivo CSV para estimar la probabilidad de mortalidad.",
         )
     with top_der:
-        if st.button("Guía de variables", type="tertiary", use_container_width=True):
+        if st.button("Guía de variables", type="tertiary", icon=":material/menu_book:", use_container_width=True):
             ir_a("variables")
 
     modo_actual = st.session_state.get("pred_modo", MODOS[0])
@@ -581,5 +618,4 @@ def render_predictor(modelo=None) -> None:
     _render_resultados()
 
 
-# Alias de compatibilidad
 render_tab_evaluar = render_predictor

@@ -21,7 +21,7 @@ from src.explicabilidad import (
 from src.exportacion import csv_detalle_paciente, sanitizar_nombre_archivo, serializar_csv_excel
 from src.modelo import CORTES_RIESGO, NIVELES, UMBRAL_ALERTA
 from src.ui.comunes import COLORES, cargar_lote_ejemplo, ir_a, obtener_modelo
-from src.ui.estilos import badge_alerta, badge_riesgo, encabezado_pagina
+from src.ui.estilos import badge_alerta, badge_riesgo, encabezado_pagina, tarjeta_factor_shap, tarjeta_kpi
 
 COLOR_AUMENTA = "#C0392B"
 COLOR_REDUCE = "#2E8B57"
@@ -315,7 +315,7 @@ def _estilo_estado_detalle(estado: str) -> str:
 
 
 def _render_seccion_explicabilidad(modelo, fila_x: pd.Series, prob_final: float) -> ExplicacionPaciente | None:
-    st.markdown("#### Qué variables explican esta estimación")
+    st.markdown("#### :material/psychology: Qué variables explican esta estimación")
     if modelo is None:
         st.info("No se recibió el modelo para calcular la explicabilidad individual.")
         return None
@@ -344,29 +344,19 @@ def _render_seccion_explicabilidad(modelo, fila_x: pd.Series, prob_final: float)
         config={"displayModeBar": False},
     )
 
+    items_up = [
+        (str(r["etiqueta"]), str(r["valor_texto"]), _formato_shap_texto(float(r["shap"])))
+        for _, r in exp.top_aumentan.head(4).iterrows()
+    ]
+    items_down = [
+        (str(r["etiqueta"]), str(r["valor_texto"]), _formato_shap_texto(float(r["shap"])))
+        for _, r in exp.top_reducen.head(4).iterrows()
+    ]
     col_up, col_down = st.columns(2)
     with col_up:
-        with st.container(border=True):
-            st.markdown("**Principales factores que aumentan el riesgo**")
-            if exp.top_aumentan.empty:
-                st.caption("Ninguna variable desplazó el riesgo hacia arriba en este paciente.")
-            else:
-                lineas_up = [
-                    f"- **{r['etiqueta']}** (`{r['valor_texto']}`): {_formato_shap_texto(r['shap'])}"
-                    for _, r in exp.top_aumentan.head(4).iterrows()
-                ]
-                st.markdown("\n".join(lineas_up))
+        tarjeta_factor_shap("Principales factores que aumentan el riesgo", items_up, tipo="aumenta")
     with col_down:
-        with st.container(border=True):
-            st.markdown("**Principales factores que reducen el riesgo**")
-            if exp.top_reducen.empty:
-                st.caption("Ninguna variable desplazó el riesgo hacia abajo en este paciente.")
-            else:
-                lineas_down = [
-                    f"- **{r['etiqueta']}** (`{r['valor_texto']}`): {_formato_shap_texto(r['shap'])}"
-                    for _, r in exp.top_reducen.head(4).iterrows()
-                ]
-                st.markdown("\n".join(lineas_down))
+        tarjeta_factor_shap("Principales factores que reducen el riesgo", items_down, tipo="reduce")
 
     with st.expander("Nota técnica sobre el cálculo de contribuciones", expanded=False):
         st.caption(
@@ -390,15 +380,20 @@ def render_detalle(modelo=None) -> None:
     pred = st.session_state.get("pred")
     if pred is None:
         with st.container(border=True):
-            st.markdown("**No hay pacientes evaluados en esta sesión**")
+            st.markdown("**:material/person_search: No hay pacientes evaluados en esta sesión**")
             st.caption(
                 "Para inspeccionar un paciente específico, primero evalúe uno o varios casos en el predictor "
                 "o cargue los 12 casos simulados de ejemplo."
             )
             e1, e2 = st.columns(2)
-            if e1.button("Ir al predictor", type="primary", use_container_width=True):
+            if e1.button("Ir al predictor", type="primary", icon=":material/monitoring:", use_container_width=True):
                 ir_a("predictor")
-            if e2.button("Cargar 12 casos de ejemplo", type="secondary", use_container_width=True):
+            if e2.button(
+                "Cargar 12 casos de ejemplo",
+                type="secondary",
+                icon=":material/science:",
+                use_container_width=True,
+            ):
                 if cargar_lote_ejemplo(modelo):
                     st.rerun()
         return
@@ -418,7 +413,7 @@ def render_detalle(modelo=None) -> None:
                 idx_inicial = i
                 break
 
-    nav_izq, nav_der = st.columns([2.8, 1.0], vertical_alignment="bottom")
+    nav_izq, nav_der = st.columns([2.8, 1.05], vertical_alignment="bottom")
     etiqueta_sel = "Paciente (ordenado de mayor a menor probabilidad)" if len(pred) > 1 else "Paciente"
     pos = nav_izq.selectbox(
         etiqueta_sel,
@@ -428,7 +423,7 @@ def render_detalle(modelo=None) -> None:
     )
     id_actual = str(pred.index[pos])
     st.session_state["detalle_paciente_id"] = id_actual
-    if nav_der.button("Volver al predictor", type="tertiary", use_container_width=True):
+    if nav_der.button("Volver al predictor", type="tertiary", icon=":material/arrow_back:", use_container_width=True):
         ir_a("predictor")
 
     fila = pred.iloc[pos]
@@ -437,9 +432,10 @@ def render_detalle(modelo=None) -> None:
     p, nivel, alerta = float(fila["probabilidad"]), str(fila["nivel_riesgo"]), bool(fila["alerta"])
 
     ctx = resumen_contexto_paciente(fila_x, fila, fila_meta)
+    color_nivel = COLORES.get(nivel, "#0F6CBD")
 
     with st.container(border=True):
-        c1, c2 = st.columns([3, 2])
+        c1, c2 = st.columns([3, 2], vertical_alignment="center")
         with c1:
             st.plotly_chart(
                 crear_grafico_riesgo(p, nivel, alerta),
@@ -447,47 +443,51 @@ def render_detalle(modelo=None) -> None:
                 config={"displayModeBar": False},
             )
         with c2:
-            st.metric("Probabilidad estimada", formato_porcentaje(p))
+            tarjeta_kpi(
+                "Probabilidad estimada",
+                formato_porcentaje(p),
+                f"Mortalidad en evaluación para este nivel: {MORTALIDAD_POR_NIVEL[nivel]}",
+                acento=color_nivel,
+                colorear_valor=True,
+            )
+            st.markdown("")
             b_izq, b_der = st.columns(2)
             with b_izq:
                 badge_riesgo(nivel)
             with b_der:
                 badge_alerta(alerta)
-            st.caption(
-                f"En la cohorte de evaluación falleció el {MORTALIDAD_POR_NIVEL[nivel]} "
-                "de los pacientes clasificados en este nivel."
-            )
         st.caption(ctx.zona_riesgo_texto)
 
-    st.markdown("#### Cobertura y calidad de los datos")
+    st.markdown("#### :material/fact_check: Cobertura y calidad de los datos")
     m1, m2, m3 = st.columns(3)
     with m1:
-        with st.container(border=True):
-            st.metric(
-                "Registros en 48 h",
-                str(ctx.n_registros) if ctx.n_registros is not None else "—",
-                help="Cantidad de registros válidos en las primeras 48 horas.",
-            )
+        detalle_reg = "Con complejidad temporal" if not ctx.sin_complejidad else "Menos de 20 registros"
+        tarjeta_kpi(
+            "Registros en 48 h",
+            str(ctx.n_registros) if ctx.n_registros is not None else "—",
+            detalle_reg,
+            acento="#0F6CBD" if not ctx.sin_complejidad else "#E08A1E",
+        )
     with m2:
-        with st.container(border=True):
-            st.metric(
-                "Ventana cubierta",
-                ctx.cobertura_horas,
-                help="Hora mínima y máxima con registros válidos dentro de las primeras 48 horas en UCI.",
-            )
+        detalle_vent = "Incluye últimas 12 h" if not ctx.sin_ult12 else "Sin registros después de 36 h"
+        tarjeta_kpi(
+            "Ventana cubierta",
+            ctx.cobertura_horas,
+            detalle_vent,
+            acento="#0F6CBD" if not ctx.sin_ult12 else "#E08A1E",
+        )
     with m3:
-        ayuda_vars = "Cantidad de variables clave de la tabla de referencia con al menos un valor calculado."
-        if ctx.variables_medidas is not None:
-            ayuda_vars += (
-                f" Señales clínicas con al menos una medición válida: "
-                f"{ctx.variables_medidas} de {ctx.total_variables_clinicas}."
-            )
-        with st.container(border=True):
-            st.metric(
-                "Variables clave con dato",
-                f"{ctx.variables_detalle_disponibles} / {ctx.total_variables_detalle}",
-                help=ayuda_vars,
-            )
+        detalle_vars = (
+            f"{ctx.variables_medidas} de {ctx.total_variables_clinicas} señales medidas"
+            if ctx.variables_medidas is not None
+            else "Variables principales disponibles"
+        )
+        tarjeta_kpi(
+            "Variables clave con dato",
+            f"{ctx.variables_detalle_disponibles} / {ctx.total_variables_detalle}",
+            detalle_vars,
+            acento="#2E8B57" if ctx.variables_detalle_disponibles >= 8 else "#E08A1E",
+        )
 
     warnings_pac = [a for a in ctx.avisos if a.nivel == "warning"]
     infos_pac = [a for a in ctx.avisos if a.nivel != "warning"]
@@ -502,7 +502,7 @@ def render_detalle(modelo=None) -> None:
     exp = _render_seccion_explicabilidad(modelo, fila_x, p)
 
     st.divider()
-    st.markdown("#### Comparación con rangos fisiológicos de referencia")
+    st.markdown("#### :material/monitor_heart: Comparación con rangos fisiológicos de referencia")
     st.caption(
         "Referencia clínica orientativa (independiente del modelo) para ubicar las mediciones del paciente "
         "frente a rangos habituales en UCI."
@@ -538,7 +538,7 @@ def render_detalle(modelo=None) -> None:
     with st.container(border=True):
         d_izq, d_der = st.columns([2.4, 1.3], vertical_alignment="center")
         with d_izq:
-            st.markdown(f"**Exportar informe de «{id_actual}»**")
+            st.markdown(f"**:material/download: Exportar informe de «{id_actual}»**")
             st.caption("Incluye resumen del riesgo, calidad de los datos, contribuciones SHAP y tabla de referencia.")
         with d_der:
             st.download_button(
@@ -546,9 +546,9 @@ def render_detalle(modelo=None) -> None:
                 serializar_csv_excel(df_csv_ind),
                 file_name=nombre_archivo,
                 mime="text/csv",
+                icon=":material/download:",
                 use_container_width=True,
             )
 
 
-# Alias de compatibilidad
 render_tab_detalle = render_detalle

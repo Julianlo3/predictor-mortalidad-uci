@@ -1,5 +1,6 @@
-"""Página «Variables y formatos»: diccionario de columnas CSV, reglas de limpieza y desglose de 158 variables."""
+"""Página «Variables y formatos»: diagrama del flujo, diccionario CSV, reglas y composición de 158 variables."""
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from src.caracteristicas import LIMITES, MIN_PUNTOS
@@ -14,7 +15,8 @@ from src.series import (
     ORDEN_PLANTILLA,
 )
 from src.ui.comunes import EJEMPLO_SERIES, PLANTILLA_SERIES, ir_a
-from src.ui.estilos import encabezado_pagina
+from src.ui.estilos import encabezado_pagina, tarjeta_reglas
+from src.ui.graficos_svg import svg_flujo_pipeline
 
 _DESC_EXTRA = {
     "icustay": ("Identificador de estancia", "Identificador único del paciente o estancia en UCI (también se acepta id_paciente o id)."),
@@ -81,13 +83,51 @@ def construir_tabla_variables_csv() -> pd.DataFrame:
     return pd.DataFrame(filas)
 
 
+def crear_grafico_grupos_158() -> go.Figure:
+    """Gráfico horizontal de la composición de las 158 características derivadas."""
+    df = pd.DataFrame(GRUPOS_158_VARIABLES, columns=["Grupo", "Cantidad", "Detalle"])
+    df = df.sort_values("Cantidad", ascending=True).reset_index(drop=True)
+    total = int(df["Cantidad"].sum())
+    textos = [f"{int(c)} ({100 * c / total:.0f} %)" for c in df["Cantidad"]]
+    colores = ["#94A3B8", "#64748B", "#4F83B8", "#2B74B9", "#0F6CBD", "#0A3666"][: len(df)]
+
+    fig = go.Figure(go.Bar(
+        x=df["Cantidad"],
+        y=df["Grupo"],
+        orientation="h",
+        marker_color=colores,
+        text=textos,
+        textposition="outside",
+        textfont=dict(size=11, color="#182433"),
+        customdata=df["Detalle"],
+        hovertemplate="<b>%{y}</b><br>Variables: %{x}<br>%{customdata}<extra></extra>",
+        cliponaxis=False,
+    ))
+    fig.update_layout(
+        height=275,
+        margin=dict(l=8, r=58, t=8, b=36),
+        plot_bgcolor="white",
+        xaxis=dict(
+            range=[0, max(df["Cantidad"]) * 1.26],
+            title="Cantidad de características",
+            gridcolor="#F1F5F9",
+            fixedrange=True,
+        ),
+        yaxis=dict(automargin=True, fixedrange=True),
+        showlegend=False,
+    )
+    return fig
+
+
 def render_variables() -> None:
     encabezado_pagina(
         "Referencia de datos",
         "Variables y formatos de entrada",
         "Usted solo ingresa mediciones clínicas por hora y datos demográficos básicos. "
-        "La aplicación calcula automáticamente las 158 características que utiliza el modelo.",
+        "La aplicación deriva automáticamente las 158 características que utiliza el modelo.",
     )
+
+    st.html(svg_flujo_pipeline())
 
     b1, b2, b3 = st.columns(3)
     b1.download_button(
@@ -95,6 +135,7 @@ def render_variables() -> None:
         PLANTILLA_SERIES.read_bytes(),
         file_name="plantilla_series_horarias.csv",
         mime="text/csv",
+        icon=":material/download:",
         use_container_width=True,
         help="Archivo CSV vacío con las 18 columnas compatibles con MIMIC-III.",
     )
@@ -103,13 +144,14 @@ def render_variables() -> None:
         EJEMPLO_SERIES.read_bytes(),
         file_name="ejemplo_series_sinteticas.csv",
         mime="text/csv",
+        icon=":material/dataset:",
         use_container_width=True,
         help="12 pacientes simulados (no corresponden a pacientes reales) para probar la carga por archivo.",
     )
-    if b3.button("Ir al predictor", type="primary", use_container_width=True):
+    if b3.button("Ir al predictor", type="primary", icon=":material/arrow_forward:", use_container_width=True):
         ir_a("predictor")
 
-    st.markdown("### Columnas admitidas en archivo CSV y formulario")
+    st.markdown("### :material/table_chart: Columnas admitidas en archivo CSV y formulario")
     tabla_completa = construir_tabla_variables_csv()
     filtro = st.segmented_control(
         "Filtrar columnas",
@@ -132,31 +174,41 @@ def render_variables() -> None:
         hide_index=True,
     )
 
-    st.markdown("### Reglas de validación y limpieza automática")
+    st.markdown("### :material/verified_user: Reglas de validación y limpieza automática")
     r1, r2 = st.columns(2)
     with r1:
-        with st.container(border=True):
-            st.markdown("**Datos admitidos y compatibilidad**")
-            st.markdown(
-                "- **Celdas vacías permitidas:** deje en blanco cualquier medición no tomada en una hora.\n"
-                "- **Identificador de estancia:** use `icustay` (también se aceptan `id_paciente` o `id`). Si se omite en un CSV, todas las filas se agrupan como un solo paciente.\n"
-                f"- **Anonimización de edad:** las edades mayores a {int(EDAD_MAX_ENTRENAMIENTO)} años se ajustan a {int(EDAD_MAX_ENTRENAMIENTO)} por consistencia con MIMIC-III.\n"
-                "- **Columnas de MIMIC-III no usadas:** `height`, `day` y `mortality` se aceptan en el archivo y se omiten antes de la estimación."
-            )
+        tarjeta_reglas(
+            "Datos admitidos y compatibilidad",
+            [
+                ("Celdas vacías permitidas", "deje en blanco cualquier medición no tomada en una hora."),
+                ("Identificador de estancia", "use icustay (también se aceptan id_paciente o id). Si se omite en un CSV, todas las filas se agrupan como un solo paciente."),
+                ("Anonimización de edad", f"las edades mayores a {int(EDAD_MAX_ENTRENAMIENTO)} años se ajustan a {int(EDAD_MAX_ENTRENAMIENTO)} por consistencia con MIMIC-III."),
+                ("Columnas omitidas", "height, day y mortality se aceptan por compatibilidad y se excluyen antes de estimar el riesgo."),
+            ],
+            acento="#0F6CBD",
+            fondo="#EEF5FC",
+        )
     with r2:
-        with st.container(border=True):
-            st.markdown("**Controles fisiológicos y de ventana temporal**")
-            st.markdown(
-                "- **Ventana estricta de 48 horas:** los registros fuera del intervalo `0` a `48` horas se descartan con aviso.\n"
-                "- **Coherencia de presión arterial:** si en una fila la presión sistólica es menor que la diastólica, ambas se tratan como no medidas.\n"
-                "- **Límites fisiológicos:** los valores fuera del rango válido de la tabla superior se descartan como no medidos.\n"
-                f"- **Mínimos de registro:** el formulario manual exige al menos {MIN_REGISTROS_FORMULARIO} horas distintas; las medidas de complejidad temporal requieren al menos {MIN_PUNTOS} registros."
-            )
+        tarjeta_reglas(
+            "Controles fisiológicos y de ventana temporal",
+            [
+                ("Ventana estricta de 48 horas", "los registros fuera del intervalo de 0 a 48 horas se descartan con aviso."),
+                ("Coherencia de presión arterial", "si en una fila la presión sistólica es menor que la diastólica, ambas quedan sin dato."),
+                ("Límites fisiológicos", "los valores fuera del rango válido de la tabla superior se descartan como no medidos."),
+                ("Mínimos de registro", f"el formulario exige al menos {MIN_REGISTROS_FORMULARIO} horas distintas; las medidas de complejidad temporal requieren al menos {MIN_PUNTOS} registros."),
+            ],
+            acento="#E08A1E",
+            fondo="#FEF6EB",
+        )
 
-    st.markdown("### Cómo se construyen las 158 características del modelo")
+    st.markdown("### :material/hub: Composición de las 158 características del modelo")
     st.caption(
-        "A partir de las filas horarias válidas de cada paciente, la aplicación deriva los siguientes seis grupos "
-        "sin rellenar ni escalar datos faltantes:"
+        "A partir de las filas horarias válidas de cada paciente, la aplicación construye seis grupos de variables "
+        "sin imputar ni escalar los datos faltantes."
     )
-    df_grupos = pd.DataFrame(GRUPOS_158_VARIABLES, columns=["Grupo", "Cantidad", "Qué incluye"])
-    st.table(df_grupos.style.hide(axis="index"))
+    g1, g2 = st.columns([1.05, 1.15], vertical_alignment="center")
+    with g1:
+        st.plotly_chart(crear_grafico_grupos_158(), use_container_width=True, config={"displayModeBar": False})
+    with g2:
+        df_grupos = pd.DataFrame(GRUPOS_158_VARIABLES, columns=["Grupo", "Cantidad", "Qué incluye"])
+        st.table(df_grupos.style.hide(axis="index"))
