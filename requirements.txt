@@ -13,3 +13,6 @@ pandas==2.3.3
 antropy==0.2.3
 numba==0.68.1
 llvmlite==0.50.0
+
+# Explicabilidad individual sobre el HistGradientBoostingClassifier interno (Fase 3)
+shap==0.54.1

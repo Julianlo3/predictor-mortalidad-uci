@@ -11,9 +11,9 @@
 |---|---|---|---|
 | **Fase 0** | Documentación base, contexto del dataset y auditoría arquitectónica | ✅ Completada | `e76710e` |
 | **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | `cbb4fee` (`d4d30dd`) |
-| **Fase 2** | Resultados, detalle del paciente y umbrales | ✅ Completada | Commit Fase 2 |
-| **Fase 3** | Explicabilidad por paciente | 🔄 Siguiente | — |
-| **Fase 4** | Exportación y reporte clínico (CSV / PDF) | ⏳ Pendiente | — |
+| **Fase 2** | Resultados, detalle del paciente y umbrales | ✅ Completada | `7b6b96d` (`8aac072`) |
+| **Fase 3** | Explicabilidad por paciente (Combinada: SHAP + rangos clínicos UCI) | ✅ Completada | Commit Fase 3 |
+| **Fase 4** | Exportación y reporte clínico (CSV / PDF) | 🔄 Siguiente | — |
 | **Fase 5** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
 
 ---
@@ -76,14 +76,15 @@
 ---
 
 ## Fase 3 — Explicabilidad por paciente
-**Objetivo:** definir e implementar la estrategia definitiva de explicabilidad individual.
+**Objetivo:** responder en *Detalle de un paciente* por qué el modelo asignó una probabilidad específica, combinando explicabilidad local exacta (`shap.TreeExplainer`) y contexto visual frente a rangos fisiológicos UCI.
 
-### Decisión a cerrar al iniciar la fase
-- **Opción A (`shap.TreeExplainer`):** explicabilidad individual sobre el `HistGradientBoostingClassifier` interno (con nota técnica sobre calibración sigmoide; `numba`/`llvmlite` ya forman parte del stack).
-- **Opción B (clínica nativa con `plotly`):** mejorar la comparación visual de variables clave del paciente frente a rangos fisiológicos UCI.
-- **Combinada (A + B):** factores locales que aumentan/reducen el riesgo del paciente + tabla de referencia clínica.
+### Cambios completados y validados (Opción Combinada A + B)
+- [x] `requirements.txt`: fijado `shap==0.54.1` compatible con `scikit-learn==1.6.1`, `numpy==2.4.6` y `numba==0.68.1`.
+- [x] `src/explicabilidad.py`: módulo puro (sin Streamlit) con traductor completo de las **158 variables internas** a español y **13 grupos clínicos aditivos**, extracción del `HistGradientBoostingClassifier` interno (`FrozenEstimator` dentro de `CalibratedClassifierCV`), cálculo local exacto con `shap.TreeExplainer` (error de aditividad $< 10^{-10}$, latencia en milisegundos) y comparación normalizada frente a rangos fisiológicos UCI (`comparar_rangos_clinicos()`).
+- [x] `app.py` + `src/ui/detalle.py`: conexión del modelo cacheado y `@st.cache_resource` para `TreeExplainer`; nueva sección **«Por qué el modelo estimó este riesgo»** con gráfico Plotly divergente (alternable entre vista agrupada por señal clínica y top variables exactas), listas de principales factores que aumentan/reducen el riesgo y nota técnica de calibración sigmoide; más sección **«Contexto clínico frente a rangos fisiológicos UCI»** con gráfico visual de desviación sobre la tabla estática.
+- [x] `tests/test_explicabilidad.py`: 8 pruebas nuevas verificando traducción 158/158, aditividad exacta de SHAP, monotonicidad de la sigmoide, coherencia clínica entre perfiles estables/críticos/incompletos, normalización/recorte de rangos, gráficos Plotly y latencia $< 1\text{ s}$ (**48/48 pruebas aprobadas**).
 
-**Criterio de validación:** tiempos de cálculo verificados, coherencia clínica/matemática y pruebas unitarias → **commit de Fase 3**.
+**Criterio de validación:** tiempos de cálculo verificados, coherencia clínica/matemática y pruebas unitarias en verde (48/48) → **commit de Fase 3**.
 
 ---
 
