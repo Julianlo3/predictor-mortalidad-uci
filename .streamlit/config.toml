@@ -1,9 +1,30 @@
 [theme]
+base = "light"
 primaryColor = "#0F6CBD"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F4F7FA"
-textColor = "#1B263B"
+secondaryBackgroundColor = "#F5F7FA"
+textColor = "#182433"
+borderColor = "#DCE3EC"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "0.5rem"
+buttonRadius = "0.5rem"
 font = "sans serif"
+baseFontSize = 15
+headingFontWeights = [700, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+dataframeBorderColor = "#DCE3EC"
+dataframeHeaderBackgroundColor = "#F1F5F9"
+greenColor = "#2E8B57"
+orangeColor = "#E08A1E"
+redColor = "#C0392B"
+blueColor = "#0F6CBD"
+
+[theme.sidebar]
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2F6"
+borderColor = "#DCE3EC"
 
 [browser]
 gatherUsageStats = false

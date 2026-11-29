@@ -73,7 +73,7 @@ def _complexity_measures(x, ant):
         ant.svd_entropy(x, normalize=True),
         hjorth[0],
         hjorth[1],
-        ant.num_zerocross(x - x.mean(), normalize=True),  # serie centrada, como en la Fase 3 V6
+        ant.num_zerocross(x - x.mean(), normalize=True),  # serie centrada para mantener paridad con el entrenamiento
         ant.petrosian_fd(x),
         ant.katz_fd(x),
         ant.higuchi_fd(x),

@@ -1,9 +1,4 @@
-"""Carga y validación de series por hora en el formato del dataset original (una fila por momento de registro).
-
-Tanto el modo de carga por CSV como el formulario manual pasan por este módulo: la aplicación calcula por su cuenta
-las 158 variables internas del modelo (promedio, mínimo, máximo, desviación estándar, ventanas de 12 h, índice de
-shock, medidas de complejidad e indicadores de dato faltante) con el mismo código de la Fase 3.
-"""
+"""Carga, validación y metadatos por estancia para series horarias de las primeras 48 horas en UCI."""
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -12,20 +7,20 @@ import pandas as pd
 from src.caracteristicas import LIMITES, MIN_PUNTOS, VENTANA_HORAS, construir_variables
 from src.modelo import verificar_matriz_modelo
 
-# Columnas del dataset original usadas para el modelado (en el mismo orden del dataset original)
+# Columnas de MIMIC-III empleadas por el modelo
 COLUMNAS_SERIE = {
     "hours": "Horas desde el ingreso a la UCI (0 a 48)",
     "diastolic BP": "Presión arterial diastólica (mmHg)",
     "glasgow coma scale": "Escala de coma de Glasgow (entero de 3 a 15)",
     "glucose": "Glucosa en sangre (mg/dL)",
-    "heart rate": "Frecuencia cardíaca (latidos/min)",
+    "heart rate": "Frecuencia cardíaca (lpm)",
     "mean BP": "Presión arterial media (mmHg)",
     "oxygen saturation": "Saturación de oxígeno, SpO₂ (%)",
     "respiratory rate": "Frecuencia respiratoria (resp/min)",
     "systolic BP": "Presión arterial sistólica (mmHg)",
     "temperature": "Temperatura corporal (°C)",
-    "age": "Edad en años (si es mayor a 90 se trunca a 90, igual que en el entrenamiento)",
-    "gender": "Género: 1 o 2, con la codificación del dataset original",
+    "age": "Edad en años (si es mayor a 90 se ajusta a 90, igual que en el entrenamiento)",
+    "gender": "Género: 1 o 2, según la codificación de MIMIC-III",
     "pH": "pH sanguíneo",
     "weight": "Peso en kg (opcional; basta con registrarlo en una fila)",
 }
@@ -236,7 +231,7 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
 
     no_estan = [c for c in MEDICIONES + ["weight"] if c not in datos.columns]
     if no_estan:
-        r.avisos.append("No vienen estas columnas y se toman como no medidas: " + ", ".join(no_estan) + ".")
+        r.avisos.append("No se incluyeron las columnas siguientes y se tratarán como no medidas: " + ", ".join(no_estan) + ".")
     for c in MEDICIONES + ["weight"]:
         if c not in datos.columns:
             datos[c] = np.nan
@@ -324,8 +319,8 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
     pocas = variables["n_registros_log"] < np.log1p(MIN_PUNTOS)
     if pocas.any():
         r.avisos.append(
-            f"{int(pocas.sum())} paciente(s) tienen menos de {MIN_PUNTOS} registros en 48 h; las medidas de complejidad "
-            "no lineal no se pueden calcular con tan pocos puntos y quedan como faltantes, igual que en el entrenamiento."
+            f"{int(pocas.sum())} paciente(s) tienen menos de {MIN_PUNTOS} registros en 48 h; no se calcularon las "
+            "medidas de complejidad temporal y quedaron sin dato, igual que en el entrenamiento."
         )
 
     variables = variables.set_index("icustay")

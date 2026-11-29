@@ -93,7 +93,7 @@ def csv_detallado_lote(
         datos["Edad_truncada_90"] = np.where(meta_ord["edad_truncada"].to_numpy(dtype=bool), "Sí", "No")
         datos["Sin_Glasgow"] = np.where(meta_ord["sin_glasgow"].to_numpy(dtype=bool), "Sí", "No")
         datos["Sin_ultimas_12h"] = np.where(meta_ord["sin_ult12"].to_numpy(dtype=bool), "Sí", "No")
-        datos["Sin_complejidad_antropy"] = np.where(meta_ord["sin_complejidad"].to_numpy(dtype=bool), "Sí", "No")
+        datos["Sin_complejidad_temporal"] = np.where(meta_ord["sin_complejidad"].to_numpy(dtype=bool), "Sí", "No")
         datos["Mediciones_descartadas"] = meta_ord["n_descartadas_fisiologicas"].to_numpy(dtype=int)
         datos["Observaciones"] = [
             " · ".join(tags) if (tags := observaciones_paciente(meta_ord.iloc[i])) else "—"
@@ -113,7 +113,7 @@ def csv_detallado_lote(
 
 def _formato_shap_csv(valor: float) -> str:
     signo = "+" if valor > 0 else ("-" if valor < 0 else "")
-    return f"{signo}{formato_numero_es(abs(valor), 4)} log-odds"
+    return f"{signo}{formato_numero_es(abs(valor), 4)}"
 
 
 def csv_detalle_paciente(
@@ -141,7 +141,7 @@ def csv_detalle_paciente(
     ]
 
     filas.extend([
-        {"Seccion": "Contexto_datos", "Concepto": "Registros válidos en 48 h", "Valor": "—" if ctx.n_registros is None else str(ctx.n_registros), "Referencia": ">= 20 para complejidad", "Estado_o_detalle": "Sin medidas antropy" if ctx.sin_complejidad else "Con medidas antropy"},
+        {"Seccion": "Contexto_datos", "Concepto": "Registros válidos en 48 h", "Valor": "—" if ctx.n_registros is None else str(ctx.n_registros), "Referencia": ">= 20 para complejidad", "Estado_o_detalle": "Sin medidas de complejidad" if ctx.sin_complejidad else "Con medidas de complejidad"},
         {"Seccion": "Contexto_datos", "Concepto": "Ventana horaria cubierta", "Valor": ctx.cobertura_horas, "Referencia": "0 - 48 h", "Estado_o_detalle": "Sin datos >36 h" if ctx.sin_ult12 else "Incluye últimas 12 h"},
         {"Seccion": "Contexto_datos", "Concepto": "Variables clave con dato", "Valor": f"{ctx.variables_detalle_disponibles}/{ctx.total_variables_detalle}", "Referencia": "11 variables principales", "Estado_o_detalle": "—"},
     ])
@@ -159,8 +159,8 @@ def csv_detalle_paciente(
             "Seccion": "Explicabilidad_SHAP_grupos",
             "Concepto": "Referencia base del modelo",
             "Valor": f"{explicacion.probabilidad_base_calibrada:.4f}",
-            "Referencia": f"Base {formato_numero_es(explicacion.valor_base_log_odds, 4)} log-odds",
-            "Estado_o_detalle": "Escala interna antes de calibración sigmoide (monótona creciente)",
+            "Referencia": f"Valor base interno: {formato_numero_es(explicacion.valor_base_log_odds, 4)}",
+            "Estado_o_detalle": "Escala interna del modelo antes de calibración",
         })
         grupos_activos = explicacion.por_grupo[explicacion.por_grupo["abs_shap"] > 1e-6]
         for _, r in grupos_activos.iterrows():

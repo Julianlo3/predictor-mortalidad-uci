@@ -1,11 +1,4 @@
-"""Formulario manual de un paciente basado en tabla editable de registros por hora.
-
-El usuario ingresa únicamente los datos demográficos del paciente y sus mediciones clínicas originales a lo largo de
-las primeras 48 horas (mínimo 3 registros temporales; se permiten celdas vacías/nulas). El resultado se convierte al
-mismo formato del dataset original y se procesa con src/series.py + src/caracteristicas.py, garantizando que todas las
-variables internas (promedios, mínimos, máximos, desviación, ventanas de 12 h, índice de shock, complejidad e
-indicadores de faltante) se calculen de forma exacta tras la carga.
-"""
+"""Validación y armado de series horarias desde el formulario manual multipaciente."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -39,52 +32,52 @@ ESPECIFICACION_TABLA: tuple[ColumnaFormulario, ...] = (
     ),
     ColumnaFormulario(
         "heart rate", "FC (lpm)", "lpm", "60 – 100 lpm",
-        "Frecuencia cardíaca en latidos por minuto. Puede dejarse vacía si no se midió en esa hora.",
+        "Frecuencia cardíaca en latidos por minuto.",
         20.0, 250.0, 1.0, "%.1f",
     ),
     ColumnaFormulario(
         "systolic BP", "PAS (mmHg)", "mmHg", "90 – 140 mmHg",
-        "Presión arterial sistólica (máxima) en mmHg. Debe ser mayor o igual a PAD. Se aceptan nulos.",
+        "Presión arterial sistólica (máxima) en mmHg. Debe ser mayor o igual a la diastólica.",
         40.0, 300.0, 1.0, "%.1f",
     ),
     ColumnaFormulario(
         "diastolic BP", "PAD (mmHg)", "mmHg", "60 – 90 mmHg",
-        "Presión arterial diastólica (mínima) en mmHg. Se aceptan nulos.",
+        "Presión arterial diastólica (mínima) en mmHg.",
         20.0, 200.0, 1.0, "%.1f",
     ),
     ColumnaFormulario(
         "mean BP", "PAM (mmHg)", "mmHg", "70 – 105 mmHg",
-        "Presión arterial media en mmHg. Se aceptan nulos.",
+        "Presión arterial media en mmHg.",
         30.0, 220.0, 1.0, "%.1f",
     ),
     ColumnaFormulario(
-        "respiratory rate", "FR (rpm)", "rpm", "12 – 20 rpm",
-        "Frecuencia respiratoria en respiraciones por minuto. Se aceptan nulos.",
+        "respiratory rate", "FR (resp/min)", "resp/min", "12 – 20 resp/min",
+        "Frecuencia respiratoria en respiraciones por minuto.",
         4.0, 80.0, 1.0, "%.1f",
     ),
     ColumnaFormulario(
         "oxygen saturation", "SpO₂ (%)", "%", "94 – 100 %",
-        "Saturación de oxígeno en sangre (%). Se aceptan nulos.",
+        "Saturación de oxígeno en sangre (%).",
         30.0, 100.0, 0.5, "%.1f",
     ),
     ColumnaFormulario(
         "temperature", "Temp (°C)", "°C", "36,0 – 37,8 °C",
-        "Temperatura corporal en grados Celsius. Se aceptan nulos.",
+        "Temperatura corporal en grados Celsius.",
         25.0, 45.0, 0.1, "%.1f",
     ),
     ColumnaFormulario(
         "glucose", "Glucosa (mg/dL)", "mg/dL", "70 – 140 mg/dL",
-        "Nivel de glucosa en sangre (mg/dL). Se aceptan nulos.",
+        "Nivel de glucosa en sangre (mg/dL).",
         10.0, 1000.0, 1.0, "%.1f",
     ),
     ColumnaFormulario(
         "pH", "pH", "", "7,35 – 7,45",
-        "pH sanguíneo. Se aceptan nulos.",
+        "pH sanguíneo.",
         6.5, 7.8, 0.01, "%.2f",
     ),
     ColumnaFormulario(
         "glasgow coma scale", "Glasgow (3–15)", "puntos", "13 – 15 puntos",
-        "Escala de coma de Glasgow (entero de 3 a 15; 15 es normal). Es la variable más influyente; se aceptan nulos.",
+        "Escala de coma de Glasgow (entero de 3 a 15; 15 indica estado normal).",
         3, 15, 1, "%d", es_entero=True,
     ),
 )

@@ -1,7 +1,4 @@
-"""Lógica pura de resumen de resultados, contexto individual y tabla del detalle del paciente.
-
-Módulo independiente de Streamlit para facilitar pruebas unitarias exhaustivas de la Fase 2.
-"""
+"""Lógica de resumen de resultados, contexto individual y tabla del detalle del paciente."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -272,8 +269,8 @@ def resumen_contexto_paciente(
             nivel="warning",
             codigo="sin_glasgow",
             texto=(
-                "Este paciente no tiene escala de Glasgow registrada. En el proyecto, el modelo fue mucho menos "
-                "preciso en estos casos (AUPRC de 0,329 frente a 0,596 con Glasgow)."
+                "Este paciente no tiene escala de Glasgow registrada. Sin esta variable la capacidad de detección "
+                "del modelo cae casi a la mitad (AUPRC de 0,329 frente a 0,596 con Glasgow)."
             ),
         ))
     if sin_signos_vitales:
@@ -281,8 +278,8 @@ def resumen_contexto_paciente(
             nivel="warning",
             codigo="sin_signos_vitales",
             texto=(
-                "Este paciente no tiene mediciones válidas de frecuencia cardíaca en 48 h, lo que activa el indicador "
-                "de falta de signos vitales y reduce la información hemodinámica disponible."
+                "No hay mediciones válidas de frecuencia cardíaca en las primeras 48 horas, lo que limita la "
+                "información hemodinámica disponible para la estimación."
             ),
         ))
     if sin_ult12:
@@ -291,7 +288,7 @@ def resumen_contexto_paciente(
             codigo="sin_ult12",
             texto=(
                 "No hay mediciones registradas en las últimas 12 horas (después de la hora 36). Las variables de "
-                "ventana «últimas 12 h» quedan como «Sin dato»."
+                "esa ventana quedan sin dato."
             ),
         ))
     elif falta_fc_ult12 and not sin_signos_vitales:
@@ -300,7 +297,7 @@ def resumen_contexto_paciente(
             codigo="sin_fc_ult12",
             texto=(
                 "Hay registros después de la hora 36, pero falta frecuencia cardíaca en las últimas 12 horas; "
-                "sus métricas de ventana final quedan como «Sin dato»."
+                "sus métricas de ventana final quedan sin dato."
             ),
         ))
     if sin_complejidad and n_registros is not None:
@@ -308,9 +305,9 @@ def resumen_contexto_paciente(
             nivel="info",
             codigo="sin_complejidad",
             texto=(
-                f"Este paciente tiene {n_registros} registro(s) en 48 h (menos de {MIN_PUNTOS}). Las 70 medidas de "
-                "complejidad no lineal (`antropy`) no se pueden calcular con tan pocos puntos y quedan como datos "
-                "faltantes, igual que en el entrenamiento."
+                f"Este paciente tiene {n_registros} registro(s) en 48 h (menos de {MIN_PUNTOS}). Con tan pocos "
+                "puntos no se calculan las medidas de complejidad temporal y quedan sin dato, igual que en el "
+                "entrenamiento."
             ),
         ))
     if edad_truncada and edad_original is not None:
@@ -402,7 +399,7 @@ def tabla_variables_detalle(
             elif contexto is not None and contexto.edad_menor_15:
                 valor = valor_base
                 referencia = f"≥ {int(EDAD_MIN_ADULTO)} {unidad}".strip()
-                estado = "Fuera de dominio (< 15)"
+                estado = "Menor de 15 años"
             else:
                 valor = valor_base
                 referencia = "—"

@@ -1,8 +1,9 @@
-"""Pestaña «Evaluar pacientes»: formulario manual multipaciente (tabla horaria) y carga CSV."""
+"""Página «Predictor»: ingreso manual multipaciente, carga de CSV, resultados filtrables y exportación."""
 import pandas as pd
 import streamlit as st
 
 from src.detalle import (
+    construir_opciones_pacientes,
     formato_porcentaje,
     ordenar_y_filtrar_resultados,
     resumen_lote_resultados,
@@ -13,53 +14,67 @@ from src.formulario import (
     MIN_REGISTROS_FORMULARIO,
     combinar_pacientes_manuales,
     guardar_paciente_manual,
-    guia_variables_df,
     resumen_pacientes_manuales,
     tabla_desde_serie_ejemplo,
     tabla_inicial_vacia,
 )
 from src.modelo import NIVELES, UMBRAL_ALERTA
-from src.series import COLUMNAS_SERIE, MEDICIONES, ORDEN_PLANTILLA, leer_csv_series
+from src.series import MEDICIONES, leer_csv_series
 from src.ui.comunes import (
     COLORES,
     EJEMPLO_SERIES,
     PLANTILLA_SERIES,
+    abrir_detalle_paciente,
+    borrador_vacio,
+    cargar_lote_ejemplo,
     evaluar_series_y_guardar,
+    ir_a,
     limpiar_resultado,
+    obtener_modelo,
 )
+from src.ui.estilos import encabezado_pagina
 
-MODOS = ("Ingreso manual (formulario)", "Cargar archivo CSV")
+MODOS = ("Ingreso manual", "Archivo CSV")
 
 
-def _asegurar_estado_formulario() -> None:
-    if "f_tabla_base" not in st.session_state:
-        st.session_state["f_tabla_base"] = tabla_inicial_vacia()
-    if "f_tabla_version" not in st.session_state:
-        st.session_state["f_tabla_version"] = 0
-    if "f_pacientes" not in st.session_state:
-        st.session_state["f_pacientes"] = {}
-    if "f_editando" not in st.session_state:
-        st.session_state["f_editando"] = None
+def _sincronizar_widgets_desde_borrador() -> None:
+    """Restaura los valores del editor desde f_borrador cuando se regresa desde otra página."""
+    borrador = st.session_state["f_borrador"]
+    if "w_id_paciente" not in st.session_state:
+        st.session_state["w_id_paciente"] = borrador["id_paciente"]
+    if "w_age" not in st.session_state:
+        st.session_state["w_age"] = borrador["age"]
+    if "w_gender" not in st.session_state:
+        st.session_state["w_gender"] = borrador["gender"]
+    if "w_weight" not in st.session_state:
+        st.session_state["w_weight"] = borrador["weight"]
 
 
 def _resetear_editor() -> None:
-    for clave in ("f_id_paciente", "f_age", "f_gender", "f_weight"):
+    for clave in ("w_id_paciente", "w_age", "w_gender", "w_weight"):
         st.session_state.pop(clave, None)
-    st.session_state["f_tabla_base"] = tabla_inicial_vacia()
+    st.session_state["f_borrador"] = borrador_vacio()
     st.session_state["f_tabla_version"] = st.session_state.get("f_tabla_version", 0) + 1
     st.session_state["f_editando"] = None
 
 
 def _cargar_paciente_en_editor(icustay: str) -> None:
     registro = st.session_state["f_pacientes"][icustay]
-    st.session_state["f_id_paciente"] = registro["icustay"]
-    st.session_state["f_age"] = registro["age"]
-    st.session_state["f_gender"] = registro["gender"]
-    st.session_state["f_weight"] = registro["weight"]
-    st.session_state["f_tabla_base"] = registro["tabla"].copy()
+    st.session_state["f_borrador"] = {
+        "id_paciente": registro["icustay"],
+        "age": registro["age"],
+        "gender": registro["gender"],
+        "weight": registro["weight"],
+        "tabla": registro["tabla"].copy(),
+    }
+    st.session_state["w_id_paciente"] = registro["icustay"]
+    st.session_state["w_age"] = registro["age"]
+    st.session_state["w_gender"] = registro["gender"]
+    st.session_state["w_weight"] = registro["weight"]
     st.session_state["f_tabla_version"] = st.session_state.get("f_tabla_version", 0) + 1
     st.session_state["f_editando"] = icustay
-    st.session_state["f_mensaje_ok"] = f"Editando el paciente «{icustay}». Modifique los datos y guarde los cambios."
+    st.session_state.pop("f_mensaje_ok", None)
+    st.session_state["errores_entrada"] = []
 
 
 def _llenar_formulario_ejemplo() -> None:
@@ -68,24 +83,30 @@ def _llenar_formulario_ejemplo() -> None:
     candidatos = ("SINT-03", "SINT-02", "SINT-01", "SINT-06", "SINT-05", "SINT-04")
     elegido = next((c for c in candidatos if f"{c} (ejemplo)" not in pacientes), "SINT-03")
     demograficos, tabla = tabla_desde_serie_ejemplo(df_ej, elegido)
-    st.session_state["f_id_paciente"] = demograficos["id_paciente"]
-    st.session_state["f_age"] = demograficos["age"]
-    st.session_state["f_gender"] = demograficos["gender"]
-    st.session_state["f_weight"] = demograficos["weight"]
-    st.session_state["f_tabla_base"] = tabla
+    st.session_state["f_borrador"] = {
+        "id_paciente": demograficos["id_paciente"],
+        "age": demograficos["age"],
+        "gender": demograficos["gender"],
+        "weight": demograficos["weight"],
+        "tabla": tabla,
+    }
+    st.session_state["w_id_paciente"] = demograficos["id_paciente"]
+    st.session_state["w_age"] = demograficos["age"]
+    st.session_state["w_gender"] = demograficos["gender"]
+    st.session_state["w_weight"] = demograficos["weight"]
     st.session_state["f_tabla_version"] = st.session_state.get("f_tabla_version", 0) + 1
     st.session_state["f_editando"] = None
+    st.session_state["errores_entrada"] = []
 
 
 def _limpiar_editor_click() -> None:
     _resetear_editor()
-    st.session_state["errores"] = []
-    st.session_state["avisos"] = []
+    st.session_state["errores_entrada"] = []
     st.session_state.pop("f_mensaje_ok", None)
 
 
 def _eliminar_paciente_seleccionado() -> None:
-    sel = st.session_state.get("f_sel_paciente")
+    sel = st.session_state.get("w_sel_paciente")
     pacientes = st.session_state.get("f_pacientes", {})
     if sel in pacientes:
         del pacientes[sel]
@@ -97,9 +118,8 @@ def _eliminar_paciente_seleccionado() -> None:
 def _vaciar_lista_pacientes() -> None:
     st.session_state["f_pacientes"] = {}
     _resetear_editor()
-    st.session_state["errores"] = []
-    st.session_state["avisos"] = []
-    st.session_state["f_mensaje_ok"] = "Lista de pacientes manuales vaciada."
+    st.session_state["errores_entrada"] = []
+    st.session_state["f_mensaje_ok"] = "Lista de pacientes vaciada."
     limpiar_resultado()
 
 
@@ -114,155 +134,218 @@ def _leer_csv_una_vez(archivo, clave_id: str) -> pd.DataFrame | None:
     st.session_state[clave_id] = archivo.file_id
     df, error = leer_csv_series(archivo)
     if error:
-        st.session_state["errores"] = [error]
+        st.session_state["errores_entrada"] = [error]
         st.session_state["avisos"] = []
         limpiar_resultado()
         return None
+    st.session_state["errores_entrada"] = []
     return df
 
 
+def _mostrar_errores_entrada() -> None:
+    errores = st.session_state.get("errores_entrada") or st.session_state.get("errores") or []
+    for err in errores:
+        st.error(err)
+
+
 def _render_formulario(modelo) -> None:
-    _asegurar_estado_formulario()
+    _sincronizar_widgets_desde_borrador()
     pacientes = st.session_state["f_pacientes"]
     editando = st.session_state["f_editando"]
 
-    st.markdown(
-        f"Ingrese uno o varios pacientes con sus **mediciones clínicas por hora** durante las primeras 48 horas "
-        f"(**mínimo {MIN_REGISTROS_FORMULARIO} registros temporales por paciente**). **Se aceptan celdas vacías "
-        "(nulos)** cuando una variable no se midió en esa hora. Puede guardar un paciente, agregar más y volver a "
-        "editar cualquiera antes o después de calcular el riesgo."
-    )
+    with st.container(border=True):
+        h1, h2, h3 = st.columns([2.4, 1.3, 1.0], vertical_alignment="center")
+        with h1:
+            st.markdown("**Datos del paciente y mediciones por hora**")
+        h2.button(
+            "Cargar paciente de ejemplo",
+            type="tertiary",
+            on_click=_llenar_formulario_ejemplo,
+            use_container_width=True,
+            help="Carga en el editor un caso simulado de ejemplo (no corresponde a un paciente real).",
+        )
+        h3.button(
+            "Limpiar editor",
+            type="tertiary",
+            on_click=_limpiar_editor_click,
+            use_container_width=True,
+            help="Limpia los campos del editor sin eliminar los pacientes ya guardados en la lista.",
+        )
 
-    if mensaje := st.session_state.pop("f_mensaje_ok", None):
-        st.success(mensaje)
-
-    if editando:
-        st.info(f"✏️ Editando paciente «{editando}». Guarde los cambios o pulse «Nuevo paciente» para cancelar.")
-
-    b1, b2 = st.columns(2)
-    b1.button(
-        "🧪 Llenar editor con paciente de ejemplo",
-        on_click=_llenar_formulario_ejemplo,
-        use_container_width=True,
-        help="Carga las mediciones simuladas por hora del paciente sintético SINT-03 (perfil crítico).",
-    )
-    b2.button(
-        "➕ Nuevo paciente (limpiar editor)",
-        on_click=_limpiar_editor_click,
-        use_container_width=True,
-        help="Limpia el editor para ingresar un paciente nuevo sin borrar los que ya están en la lista.",
-    )
-
-    st.markdown("**Datos del paciente**")
-    c1, c2, c3, c4 = st.columns(4)
-    id_paciente = c1.text_input(
-        "Identificador / icustay (opcional)",
-        key="f_id_paciente",
-        placeholder="Ej. PAC-01 o 282372",
-        help="Si lo deja vacío se asignará automáticamente (PAC-01, PAC-02, …).",
-    )
-    age = c2.number_input(
-        "Edad (años)",
-        min_value=1.0,
-        max_value=120.0,
-        value=None,
-        step=1.0,
-        format="%.1f",
-        key="f_age",
-        help="Edad al ingresar a la UCI. Obligatoria. Si es mayor a 90 años se truncará a 90, igual que en el entrenamiento.",
-    )
-    gender = c3.selectbox(
-        "Género",
-        [1, 2],
-        index=None,
-        key="f_gender",
-        placeholder="Seleccione",
-        format_func=lambda g: f"{g}",
-        help="Codificación del dataset original (1 o 2). Obligatorio.",
-    )
-    weight = c4.number_input(
-        "Peso (kg, opcional)",
-        min_value=15.0,
-        max_value=400.0,
-        value=None,
-        step=0.5,
-        format="%.1f",
-        key="f_weight",
-        help="Peso del paciente en kilogramos. Puede dejarse vacío (nulo).",
-    )
-
-    st.markdown("**Mediciones por hora (primeras 48 horas)**")
-    with st.expander("📖 Guía de variables y niveles normales de referencia (se aceptan nulos)"):
-        st.table(guia_variables_df().style.hide(axis="index"))
         st.caption(
-            "Pase el mouse sobre el encabezado de cada columna en la tabla inferior para ver su descripción. "
-            "Puede dejar celdas vacías cuando una variable no se haya medido en esa hora."
+            f"Registre las mediciones de las primeras 48 horas (mínimo {MIN_REGISTROS_FORMULARIO} momentos distintos "
+            "por paciente). Puede dejar en blanco cualquier variable no medida en esa hora."
         )
 
-    config_columnas = {
-        c.columna_dataset: st.column_config.NumberColumn(
-            c.etiqueta,
-            help=f"{c.descripcion} Nivel normal de referencia: {c.rango_normal}.",
-            min_value=c.min_val,
-            max_value=c.max_val,
-            step=c.step,
-            format=c.formato,
-        )
-        for c in ESPECIFICACION_TABLA
-    }
+        if mensaje := st.session_state.pop("f_mensaje_ok", None):
+            st.success(mensaje)
 
-    tabla_editada = st.data_editor(
-        st.session_state["f_tabla_base"],
-        key=f"editor_horas_{st.session_state['f_tabla_version']}",
-        column_config=config_columnas,
-        num_rows="dynamic",
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    filas_con_datos = int(tabla_editada[MEDICIONES].notna().any(axis=1).sum()) if not tabla_editada.empty else 0
-    st.caption(
-        f"Registros temporales con mediciones en el editor: **{filas_con_datos}** "
-        f"(mínimo requerido: {MIN_REGISTROS_FORMULARIO}; puede agregar o eliminar filas usando los controles de la tabla)."
-    )
-
-    a1, a2 = st.columns(2)
-    etiqueta_guardar = "💾 Guardar cambios del paciente" if editando else "➕ Guardar paciente en la lista"
-    clic_guardar = a1.button(etiqueta_guardar, use_container_width=True)
-    etiqueta_calcular = (
-        f"📊 Calcular riesgo ({len(pacientes)} en lista)" if pacientes else "📊 Calcular riesgo"
-    )
-    clic_calcular = a2.button(etiqueta_calcular, type="primary", use_container_width=True)
-
-    if clic_guardar:
-        id_guardado, errores = guardar_paciente_manual(
-            pacientes, id_paciente, age, gender, weight, tabla_editada, editando_id=editando
-        )
-        if errores:
-            st.session_state["errores"] = errores
-            st.session_state["avisos"] = []
-        else:
-            st.session_state["errores"] = []
-            accion = "actualizado" if editando else "agregado a la lista"
-            st.session_state["f_mensaje_ok"] = (
-                f"Paciente «{id_guardado}» {accion}. Puede ingresar otro paciente, editar uno existente o pulsar "
-                "«Calcular riesgo»."
+        if editando:
+            st.badge(f"Editando: {editando}", color="blue")
+            st.info(
+                f"Editando al paciente «{editando}». Guarde los cambios o pulse «Cancelar edición» para descartarlos."
             )
-            _resetear_editor()
-            st.rerun()
 
-    if clic_calcular:
-        # Si hay datos en el editor, se validan y guardan/actualizan primero antes de evaluar toda la lista
-        if _editor_tiene_algo(age, gender, weight, tabla_editada) or not pacientes:
+        c1, c2, c3, c4 = st.columns(4)
+        id_paciente = c1.text_input(
+            "Identificador del paciente (opcional)",
+            key="w_id_paciente",
+            placeholder="Ej. PAC-01 o 282372",
+            help="Opcional. Si lo deja vacío se asignará uno automático (PAC-01, PAC-02, …).",
+        )
+        age = c2.number_input(
+            "Edad (años)",
+            min_value=1.0,
+            max_value=120.0,
+            value=None,
+            step=1.0,
+            format="%.1f",
+            key="w_age",
+            help="Obligatoria. Las edades mayores a 90 años se ajustan a 90, como en los datos de entrenamiento.",
+        )
+        gender = c3.selectbox(
+            "Género",
+            [1, 2],
+            index=None,
+            key="w_gender",
+            placeholder="Seleccione",
+            format_func=lambda g: f"{g}",
+            help="Obligatorio. Codificación numérica de MIMIC-III (1 o 2).",
+        )
+        weight = c4.number_input(
+            "Peso (kg, opcional)",
+            min_value=15.0,
+            max_value=400.0,
+            value=None,
+            step=0.5,
+            format="%.1f",
+            key="w_weight",
+            help="Opcional, en kilogramos.",
+        )
+
+        config_columnas = {
+            c.columna_dataset: st.column_config.NumberColumn(
+                c.etiqueta,
+                help=f"{c.descripcion} Referencia habitual: {c.rango_normal}.",
+                min_value=c.min_val,
+                max_value=c.max_val,
+                step=c.step,
+                format=c.formato,
+            )
+            for c in ESPECIFICACION_TABLA
+        }
+
+        tabla_editada = st.data_editor(
+            st.session_state["f_borrador"]["tabla"],
+            key=f"editor_horas_{st.session_state['f_tabla_version']}",
+            column_config=config_columnas,
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        # Persistir borrador para que no se pierda al visitar otras páginas
+        st.session_state["f_borrador"] = {
+            "id_paciente": id_paciente,
+            "age": age,
+            "gender": gender,
+            "weight": weight,
+            "tabla": tabla_editada.copy(),
+        }
+
+        filas_con_datos = int(tabla_editada[MEDICIONES].notna().any(axis=1).sum()) if not tabla_editada.empty else 0
+        st.caption(
+            f"Filas con mediciones: **{filas_con_datos}** (mínimo requerido: {MIN_REGISTROS_FORMULARIO}). "
+            "Pase el cursor sobre los encabezados para ver el rango de referencia."
+        )
+
+        _mostrar_errores_entrada()
+
+        clic_guardar = False
+        clic_calcular_rapido = False
+        if editando:
+            e1, e2 = st.columns([2, 1])
+            clic_guardar = e1.button("Guardar cambios", type="secondary", use_container_width=True)
+            e2.button("Cancelar edición", type="tertiary", on_click=_limpiar_editor_click, use_container_width=True)
+        elif not pacientes:
+            a1, a2 = st.columns(2)
+            clic_guardar = a1.button("Guardar en la lista", type="secondary", use_container_width=True)
+            clic_calcular_rapido = a2.button("Calcular riesgo", type="primary", use_container_width=True)
+        else:
+            clic_guardar = st.button("Guardar en la lista", type="secondary")
+
+        if clic_guardar:
             id_guardado, errores = guardar_paciente_manual(
                 pacientes, id_paciente, age, gender, weight, tabla_editada, editando_id=editando
             )
             if errores:
-                st.session_state["errores"] = errores
-                st.session_state["avisos"] = []
-                limpiar_resultado()
+                st.session_state["errores_entrada"] = errores
+                st.rerun()
             else:
-                st.session_state["f_editando"] = None
+                st.session_state["errores_entrada"] = []
+                accion = "actualizado" if editando else "agregado a la lista"
+                st.session_state["f_mensaje_ok"] = f"Paciente «{id_guardado}» {accion}."
+                _resetear_editor()
+                st.rerun()
+
+    clic_calcular_lote = False
+    if pacientes:
+        with st.container(border=True):
+            st.markdown(f"**Pacientes en lista ({len(pacientes)})**")
+            st.dataframe(resumen_pacientes_manuales(pacientes), use_container_width=True, hide_index=True)
+
+            ids_guardados = list(pacientes.keys())
+            s1, s2, s3, s4 = st.columns([2.2, 0.9, 0.9, 1.1], vertical_alignment="bottom")
+            seleccionado = s1.selectbox(
+                "Paciente guardado",
+                ids_guardados,
+                key="w_sel_paciente",
+                label_visibility="collapsed",
+            )
+            s2.button(
+                "Editar",
+                type="secondary",
+                on_click=_cargar_paciente_en_editor,
+                args=(seleccionado,),
+                use_container_width=True,
+                help="Carga los datos y la tabla horaria de este paciente en el editor.",
+            )
+            s3.button(
+                "Eliminar",
+                type="tertiary",
+                on_click=_eliminar_paciente_seleccionado,
+                use_container_width=True,
+                help="Elimina el paciente seleccionado de la lista.",
+            )
+            with s4:
+                with st.popover("Vaciar lista", use_container_width=True):
+                    st.caption("Se eliminarán todos los pacientes manuales y los resultados en pantalla.")
+                    st.button(
+                        "Confirmar vaciado",
+                        type="secondary",
+                        on_click=_vaciar_lista_pacientes,
+                        use_container_width=True,
+                    )
+
+            clic_calcular_lote = st.button(
+                f"Calcular riesgo del lote ({len(pacientes)})",
+                type="primary",
+                use_container_width=True,
+                help="Evalúa todos los pacientes en la lista (si el editor tiene datos nuevos, también se validan e incluyen).",
+            )
+
+    if clic_calcular_rapido or clic_calcular_lote:
+        if _editor_tiene_algo(age, gender, weight, tabla_editada) or not pacientes:
+            _, errores = guardar_paciente_manual(
+                pacientes, id_paciente, age, gender, weight, tabla_editada, editando_id=editando
+            )
+            if errores:
+                st.session_state["errores_entrada"] = errores
+                limpiar_resultado()
+                st.session_state["errores_entrada"] = errores
+                st.rerun()
+            else:
+                st.session_state["errores_entrada"] = []
                 df_todos = combinar_pacientes_manuales(pacientes)
                 evaluar_series_y_guardar(
                     modelo,
@@ -272,6 +355,7 @@ def _render_formulario(modelo) -> None:
                 _resetear_editor()
                 st.rerun()
         else:
+            st.session_state["errores_entrada"] = []
             df_todos = combinar_pacientes_manuales(pacientes)
             evaluar_series_y_guardar(
                 modelo,
@@ -279,92 +363,49 @@ def _render_formulario(modelo) -> None:
                 f"ingreso manual ({len(pacientes)} paciente{'s' if len(pacientes) != 1 else ''})",
             )
 
-    if pacientes:
-        st.divider()
-        st.markdown(f"**Pacientes guardados manualmente ({len(pacientes)})**")
-        st.dataframe(resumen_pacientes_manuales(pacientes), use_container_width=True, hide_index=True)
-
-        ids_guardados = list(pacientes.keys())
-        s1, s2, s3, s4 = st.columns([2, 1, 1, 1])
-        seleccionado = s1.selectbox(
-            "Seleccionar paciente",
-            ids_guardados,
-            key="f_sel_paciente",
-            label_visibility="collapsed",
-        )
-        s2.button(
-            "✏️ Editar",
-            on_click=_cargar_paciente_en_editor,
-            args=(seleccionado,),
-            use_container_width=True,
-            help="Carga los datos y la tabla horaria de este paciente en el editor para modificarlos.",
-        )
-        s3.button(
-            "🗑️ Eliminar",
-            on_click=_eliminar_paciente_seleccionado,
-            use_container_width=True,
-            help="Elimina el paciente seleccionado de la lista manual.",
-        )
-        s4.button(
-            "🧹 Vaciar lista",
-            on_click=_vaciar_lista_pacientes,
-            use_container_width=True,
-            help="Elimina todos los pacientes ingresados manualmente.",
-        )
-
 
 def _render_csv(modelo) -> None:
-    st.markdown(
-        "Suba un archivo **`.csv`** con **una fila por cada momento de registro** en las primeras 48 horas, con las "
-        "variables clínicas originales del dataset. La aplicación calcula automáticamente todas las variables internas "
-        "del modelo. Para evaluar uno o varios pacientes, incluya la columna `icustay` (identificador de estancia en UCI)."
-    )
-    with st.expander("📖 Columnas esperadas del archivo CSV (18 columnas del dataset original)"):
-        descripciones = {
-            "icustay": "Identificador único de estancia en UCI (también se acepta id_paciente; opcional si hay un solo paciente)",
-            **COLUMNAS_SERIE,
-            "height": "Estatura en cm (del dataset original; se acepta en el CSV pero no se tiene en cuenta para el modelado)",
-            "day": "Día de registro, 1 o 2 (del dataset original; se acepta en el CSV pero no se tiene en cuenta para el modelado)",
-            "mortality": "Variable objetivo 0/1 (del dataset original; se acepta en el CSV pero no se tiene en cuenta para el modelado)",
-        }
-        st.table(
-            pd.DataFrame({
-                "Columna": ORDEN_PLANTILLA,
-                "Descripción": [descripciones[c] for c in ORDEN_PLANTILLA],
-            }).style.hide(axis="index")
-        )
+    with st.container(border=True):
+        st.markdown("**Cargar archivo CSV con mediciones por hora**")
         st.caption(
-            "Obligatorias: hours, age y gender. Las celdas vacías (nulos) están permitidas. La plantilla descargable "
-            "incluye las 18 columnas exactas del dataset original en su mismo orden; height, day y mortality son "
-            "opcionales y, si vienen en el archivo, se descartan con aviso antes del modelado. Las edades mayores a "
-            "90 años se truncan a 90."
+            "Suba un archivo `.csv` con una fila por momento de registro en las primeras 48 horas. "
+            "Columnas obligatorias: `hours`, `age` y `gender` (incluya `icustay` para evaluar varios pacientes)."
         )
+        archivo = st.file_uploader(
+            "Archivo CSV con mediciones por hora",
+            type=["csv"],
+            label_visibility="collapsed",
+            key="subida_csv",
+        )
+        b1, b2, b3 = st.columns([1.2, 1.3, 1.0])
+        b1.download_button(
+            "Descargar plantilla CSV",
+            PLANTILLA_SERIES.read_bytes(),
+            file_name="plantilla_series_horarias.csv",
+            mime="text/csv",
+            use_container_width=True,
+            help="Plantilla CSV vacía con las 18 columnas compatibles con MIMIC-III.",
+        )
+        if b2.button(
+            "Cargar pacientes de ejemplo",
+            type="secondary",
+            use_container_width=True,
+            help="Evalúa 12 casos simulados de prueba (no corresponden a pacientes reales).",
+        ):
+            st.session_state["errores_entrada"] = []
+            cargar_lote_ejemplo(modelo)
+        if b3.button(
+            "Ver guía de columnas",
+            type="tertiary",
+            use_container_width=True,
+        ):
+            ir_a("variables")
 
-    archivo = st.file_uploader(
-        "Archivo CSV con mediciones por hora",
-        type=["csv"],
-        label_visibility="collapsed",
-        key="subida_csv",
-    )
-    b1, b2 = st.columns(2)
-    b1.download_button(
-        "📄 Descargar plantilla CSV",
-        PLANTILLA_SERIES.read_bytes(),
-        file_name="plantilla_series_horarias.csv",
-        mime="text/csv",
-        use_container_width=True,
-        help="Archivo CSV vacío con las 18 columnas exactas del dataset original en su mismo orden.",
-    )
-    if b2.button(
-        "🧪 Cargar pacientes sintéticos de ejemplo",
-        use_container_width=True,
-        help="Evalúa las mediciones hora a hora de 12 pacientes sintéticos (no son datos reales).",
-    ):
-        evaluar_series_y_guardar(modelo, pd.read_csv(EJEMPLO_SERIES), "pacientes sintéticos de ejemplo (series por hora)")
+        datos = _leer_csv_una_vez(archivo, "id_csv")
+        if datos is not None:
+            evaluar_series_y_guardar(modelo, datos, f"archivo CSV «{archivo.name}»")
 
-    datos = _leer_csv_una_vez(archivo, "id_csv")
-    if datos is not None:
-        evaluar_series_y_guardar(modelo, datos, f"archivo CSV «{archivo.name}»")
+        _mostrar_errores_entrada()
 
 
 def _estilo_tabla_resultados(tabla: pd.DataFrame):
@@ -382,25 +423,37 @@ def _estilo_tabla_resultados(tabla: pd.DataFrame):
 
 
 def _render_resultados() -> None:
-    for e in st.session_state.get("errores", []):
-        st.error(e)
-    for a in st.session_state.get("avisos", []):
-        st.info(a)
-
     pred = st.session_state.get("pred")
     if pred is None:
-        st.caption("Ingrese los datos o cargue los pacientes de ejemplo para ver los resultados.")
+        st.caption("Ingrese un paciente o cargue los casos de ejemplo para ver los resultados.")
         return
 
     meta = st.session_state.get("meta")
     resumen = resumen_lote_resultados(pred, meta)
 
-    st.subheader("2. Resultados")
-    st.caption(f"Origen: {st.session_state['origen']}")
-    m = st.columns(4)
-    m[0].metric("Pacientes evaluados", resumen["total"])
+    st.divider()
+    r_izq, r_der = st.columns([3, 1], vertical_alignment="center")
+    with r_izq:
+        st.markdown("### Resultados de la evaluación")
+        st.caption(f"Origen: {st.session_state['origen']}")
+    with r_der:
+        st.button("Limpiar resultados", type="tertiary", on_click=limpiar_resultado, use_container_width=True)
+
+    avisos = st.session_state.get("avisos", [])
+    if len(avisos) == 1:
+        st.info(avisos[0])
+    elif len(avisos) > 1:
+        with st.expander(f"Avisos de procesamiento y limpieza ({len(avisos)})", expanded=False):
+            st.markdown("\n".join(f"- {a}" for a in avisos))
+
+    cols_kpi = st.columns(4)
+    with cols_kpi[0]:
+        with st.container(border=True):
+            st.metric("Pacientes evaluados", resumen["total"])
     for i, nivel in enumerate(NIVELES, start=1):
-        m[i].metric(f"Riesgo {nivel.lower()}", resumen["por_nivel"][nivel])
+        with cols_kpi[i]:
+            with st.container(border=True):
+                st.metric(f"Riesgo {nivel.lower()}", resumen["por_nivel"][nivel])
 
     detalle_medio = ""
     if resumen["medio_sin_alerta"] > 0:
@@ -413,6 +466,7 @@ def _render_resultados() -> None:
         f"{resumen['con_alerta']} de {resumen['total']}{detalle_medio}"
     )
 
+    filtros_guardados = st.session_state.get("res_filtros", {"niveles": list(NIVELES), "solo_alerta": False})
     niveles_sel: list[str] | None = None
     solo_alerta = False
     if len(pred) > 1:
@@ -420,10 +474,15 @@ def _render_resultados() -> None:
         niveles_sel = f1.multiselect(
             "Filtrar por nivel de riesgo",
             list(NIVELES),
-            default=list(NIVELES),
+            default=filtros_guardados["niveles"],
             key="res_filtro_niveles",
         )
-        solo_alerta = f2.checkbox("Solo con alerta", value=False, key="res_solo_alerta")
+        solo_alerta = f2.toggle(
+            "Solo con alerta",
+            value=filtros_guardados["solo_alerta"],
+            key="res_solo_alerta",
+        )
+        st.session_state["res_filtros"] = {"niveles": niveles_sel, "solo_alerta": solo_alerta}
 
     tabla = ordenar_y_filtrar_resultados(pred, meta=meta, niveles=niveles_sel, solo_alerta=solo_alerta)
     if tabla.empty:
@@ -434,12 +493,12 @@ def _render_resultados() -> None:
         config_res = {
             "Registros (48 h)": st.column_config.NumberColumn(
                 "Registros (48 h)",
-                help="Cantidad de registros temporales válidos usados en las primeras 48 horas.",
+                help="Cantidad de registros temporales válidos en las primeras 48 horas.",
                 format="%d",
             ),
             "Observaciones": st.column_config.TextColumn(
                 "Observaciones",
-                help="Alertas de calidad de datos para este paciente (consulte el detalle en la siguiente pestaña).",
+                help="Alertas de calidad de datos para este paciente.",
             ),
         }
         st.dataframe(
@@ -447,6 +506,20 @@ def _render_resultados() -> None:
             use_container_width=True,
             column_config=config_res,
         )
+
+    # Salto directo al detalle del paciente seleccionado
+    opciones = construir_opciones_pacientes(pred)
+    posiciones = [pos for pos, _ in opciones]
+    etiquetas_por_pos = dict(opciones)
+    j1, j2 = st.columns([2.5, 1.3], vertical_alignment="bottom")
+    pos_elegida = j1.selectbox(
+        "Inspeccionar paciente en detalle",
+        posiciones,
+        format_func=lambda i: etiquetas_por_pos[i],
+        key="w_salto_detalle",
+    )
+    if j2.button("Abrir detalle y explicabilidad", type="primary", use_container_width=True):
+        abrir_detalle_paciente(str(pred.index[pos_elegida]))
 
     salida_resumen = csv_resumen_lote(pred)
     salida_detallada = csv_detallado_lote(pred, meta=meta, X=st.session_state.get("X"))
@@ -460,7 +533,7 @@ def _render_resultados() -> None:
         file_name="resultados_riesgo.csv",
         mime="text/csv",
         use_container_width=True,
-        help="Archivo CSV limpio con 4 columnas: icustay, Probabilidad, Nivel de riesgo y Alerta.",
+        help="Archivo CSV con 4 columnas: icustay, Probabilidad, Nivel de riesgo y Alerta.",
     )
     d2.download_button(
         "Descargar lote detallado (CSV)",
@@ -470,22 +543,35 @@ def _render_resultados() -> None:
         use_container_width=True,
         help="Incluye registros en 48 h, ventana horaria, observaciones de calidad y variables clínicas clave.",
     )
-    st.caption("Para inspeccionar un paciente específico, abra la pestaña «Detalle de un paciente».")
 
 
-def render_tab_evaluar(modelo) -> None:
-    st.subheader("1. Ingrese los datos")
-    modo = st.radio(
-        "¿Cómo quiere ingresar los datos?",
+def render_predictor(modelo=None) -> None:
+    if modelo is None:
+        modelo = obtener_modelo()
+
+    top_izq, top_der = st.columns([3.2, 1.1], vertical_alignment="bottom")
+    with top_izq:
+        encabezado_pagina(
+            "Evaluación",
+            "Predictor de riesgo",
+            "Ingrese pacientes manualmente por hora o cargue un archivo CSV para estimar la probabilidad de mortalidad.",
+        )
+    with top_der:
+        if st.button("Guía de variables", type="tertiary", use_container_width=True):
+            ir_a("variables")
+
+    modo_actual = st.session_state.get("pred_modo", MODOS[0])
+    modo = st.segmented_control(
+        "Método de ingreso",
         MODOS,
-        horizontal=True,
-        help="Ambos modos reciben las variables clínicas originales por hora y calculan automáticamente las 158 "
-             "variables internas que requiere el modelo.",
+        default=modo_actual,
+        help="Ambos métodos usan las mismas mediciones por hora y producen resultados equivalentes.",
     )
-    if st.session_state.get("ultimo_modo") != modo:
-        st.session_state["ultimo_modo"] = modo
-        st.session_state["errores"] = []
-        st.session_state["avisos"] = []
+    if modo is None:
+        modo = modo_actual
+    if st.session_state.get("pred_modo") != modo:
+        st.session_state["pred_modo"] = modo
+        st.session_state["errores_entrada"] = []
 
     if modo == MODOS[0]:
         _render_formulario(modelo)
@@ -493,3 +579,7 @@ def render_tab_evaluar(modelo) -> None:
         _render_csv(modelo)
 
     _render_resultados()
+
+
+# Alias de compatibilidad
+render_tab_evaluar = render_predictor
