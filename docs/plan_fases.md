@@ -12,9 +12,10 @@
 | **Fase 0** | Documentación base, contexto del dataset y auditoría arquitectónica | ✅ Completada | `e76710e` |
 | **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | `cbb4fee` (`d4d30dd`) |
 | **Fase 2** | Resultados, detalle del paciente y umbrales | ✅ Completada | `7b6b96d` (`8aac072`) |
-| **Fase 3** | Explicabilidad por paciente (Combinada: SHAP + rangos clínicos UCI) | ✅ Completada | Commit Fase 3 |
-| **Fase 4** | Exportación y reporte clínico (CSV / PDF) | 🔄 Siguiente | — |
-| **Fase 5** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
+| **Fase 3** | Explicabilidad por paciente (Combinada: SHAP + rangos clínicos UCI) | ✅ Completada | `b127f6a` |
+| **Fase 4** | Exportación clínica en CSV (lote e informe individual) | 🔄 Siguiente | — |
+| **Fase 5** | Rediseño visual, navegación multipágina y tono editorial sobrio | ⏳ Pendiente | — |
+| **Fase 6** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
 
 ---
 
@@ -88,23 +89,43 @@
 
 ---
 
-## Fase 4 — Exportación y reporte clínico (CSV / PDF)
-**Objetivo:** completar las opciones de descarga definidas en `preguntas_fase2.md`.
+## Fase 4 — Exportación clínica en CSV
+**Objetivo:** consolidar y ampliar la descarga de resultados y trazabilidad exclusivamente en formato **`.csv`** (sin PDF), lista para abrir en Excel/LibreOffice o analizar externamente.
 
-### Decisión a cerrar al iniciar la fase
-- Mantener descarga de resultados en **CSV** y definir si se añade informe clínico individual en **PDF** (`fpdf2`).
-- En caso afirmativo, incluir: identificación (`icustay`), probabilidad, nivel de riesgo, alerta, variables clave, explicabilidad (Fase 3), origen y aviso académico.
+### Alcance definido
+- [ ] **CSV de resultados del lote:** mantener el archivo limpio compatible (`icustay`, `Probabilidad`, `Nivel de riesgo`, `Alerta`) y añadir opción de **CSV detallado del lote** (incluyendo contexto por paciente: registros en 48 h, ventana horaria, observaciones de calidad y principales factores SHAP si se solicita).
+- [ ] **CSV individual del paciente (en *Detalle de un paciente*):** exportar en `.csv` el resumen del paciente seleccionado junto con sus aportes SHAP (por señal clínica y/o variables exactas) y sus valores frente a los rangos de referencia UCI.
+- [ ] **Compatibilidad real con Excel/herramientas de datos:** codificación UTF-8 con BOM (`utf-8-sig`) para conservar tildes y caracteres en español sin corrupción, nombres de archivo claros con `icustay` sanitizado y pruebas unitarias en casos completos, incompletos y sin Glasgow.
 
-**Criterio de validación:** generación y descarga verificadas en casos completos y con datos faltantes → **commit de Fase 4**.
+**Criterio de validación:** generación y descarga `.csv` verificadas en casos completos y con datos faltantes, más pruebas automatizadas en verde → **commit de Fase 4**.
 
 ---
 
-## Fase 5 — Validación integral, documentación final y despliegue
+## Fase 5 — Rediseño visual, navegación multipágina y tono editorial sobrio
+**Objetivo:** elevar la calidad visual y de experiencia de usuario de toda la aplicación, eliminar cualquier rasgo visual o de redacción que parezca generado por IA y reorganizar la interfaz con una **barra lateral multipágina** clara y útil.
+
+### Alcance definido
+- [ ] **Barra lateral con navegación multipágina (`st.navigation`):** sustituir las pestañas superiores monolíticas por páginas enfocadas y coherentes:
+  1. **Inicio:** presentación sobria del proyecto académico (Universidad del Cauca, CRISP-DM, MIMIC-III), objetivo, flujo de uso en 3 pasos, aviso de alcance clínico-académico y accesos directos al predictor y a las variables.
+  2. **Predictor:** evaluación de pacientes (ingreso manual multipaciente + carga de CSV original), métricas del lote, filtros rápidos, tabla de resultados y descargas CSV, con salto directo al detalle del paciente.
+  3. **Detalle y explicabilidad:** inspección individual del paciente (probabilidad frente a umbrales, contexto de registros y avisos, explicabilidad local SHAP, comparación frente a rangos fisiológicos UCI y descarga CSV individual).
+  4. **Variables y formatos:** referencia completa de las 18 columnas originales del dataset, rangos fisiológicos aceptados, explicación del cálculo automático de las 158 variables internas, reglas de nulos/edad > 90/columnas ignoradas y descarga directa de plantilla y ejemplos sintéticos.
+  5. **Sobre el modelo:** desempeño en el conjunto de prueba (3.171 estancias), calibración y umbrales de la Fase 4, importancia global por permutación, metodología y limitaciones.
+- [ ] **Limpieza estética y de tono (cero aspecto de «app generada por IA»):**
+  - Retirar emojis decorativos de botones, títulos y avisos (`🧪`, `➕`, `💾`, `📊`, `✏️`, `🗑️`, `🧹`, `📖`, `📄`, `⚠️`, `🏥`), usando texto limpio e íconos sobrios cuando aporten claridad real.
+  - Reescribir microcopys largos o robóticos con español académico/clínico natural, preciso y conciso.
+- [ ] **Refinamiento visual e identidad coherente:** jerarquía tipográfica limpia, tarjetas y divisores consistentes, CSS mínimo y mantenible sobre `.streamlit/config.toml`, estados vacíos claros y validación responsive en escritorio y móvil.
+
+**Criterio de validación:** navegación fluida entre páginas conservando estado de sesión, revisión estética/editorial completa y suite de pruebas en verde → **commit de Fase 5**.
+
+---
+
+## Fase 6 — Validación integral, documentación final y despliegue
 **Objetivo:** dejar el repositorio listo para entrega académica y despliegue en Streamlit Community Cloud.
 
-- Actualizar `README.md` al nuevo flujo de 2 modos y cerrar `preguntas_fase2.md`.
+- Actualizar `README.md` al flujo final multipágina y cerrar `preguntas_fase2.md`.
 - Verificar instalación limpia desde `requirements.txt` en Python 3.12.
-- Ejecutar suite completa de pruebas (`python -m pytest -v`) y recorrido integral de la app.
-- Verificar despliegue en Streamlit Community Cloud.
+- Ejecutar suite completa de pruebas (`python -m pytest -v`) y recorrido integral de todas las páginas.
+- Verificar despliegue final en Streamlit Community Cloud.
 
-**Criterio de validación:** 100 % de pruebas aprobadas, documentación sincronizada y app validada → **commit de Fase 5**.
+**Criterio de validación:** 100 % de pruebas aprobadas, documentación sincronizada y app validada → **commit de Fase 6**.
