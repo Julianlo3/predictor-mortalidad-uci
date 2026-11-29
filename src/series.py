@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from src.caracteristicas import LIMITES, MIN_PUNTOS, construir_variables
+from src.caracteristicas import LIMITES, MIN_PUNTOS, VENTANA_HORAS, construir_variables
 from src.modelo import verificar_matriz_modelo
 
 # Columnas del dataset original usadas para el modelado (en el mismo orden del dataset original)
@@ -77,6 +77,7 @@ MAX_PACIENTES = 2000
 @dataclass
 class ResultadoSeries:
     variables: pd.DataFrame | None = None   # una fila por paciente con las 158 variables internas
+    metadatos: pd.DataFrame | None = None   # contexto individual por paciente (mismo índice icustay)
     errores: list[str] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
@@ -113,10 +114,23 @@ def _normalizar_id(serie: pd.Series) -> pd.Series:
     return serie.astype(str).str.strip()
 
 
-def _avisar_limpieza_fisiologica(datos: pd.DataFrame, avisos: list[str]) -> None:
-    """Informa al usuario antes de que construir_variables convierta en NaN los valores inválidos."""
-    sis_menor_dia = datos["systolic BP"].notna() & datos["diastolic BP"].notna() & (
-        datos["systolic BP"] < datos["diastolic BP"]
+def _analizar_limpieza_fisiologica(
+    datos: pd.DataFrame, avisos: list[str]
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Informa limpieza fisiológica global y devuelve conteos por paciente tras descartar inválidos.
+
+    Devuelve tres Series indexadas por icustay:
+    - n_presion_invertida: filas con systolic BP < diastolic BP
+    - n_fuera_rango: mediciones fuera de los límites fisiológicos del entrenamiento
+    - variables_medidas: cuántas de las 10 señales clínicas conservan al menos un dato válido
+    """
+    ids = datos["icustay"]
+    indice = ids.unique()
+
+    sis_menor_dia = (
+        datos["systolic BP"].notna()
+        & datos["diastolic BP"].notna()
+        & (datos["systolic BP"] < datos["diastolic BP"])
     )
     n_pres = int(sis_menor_dia.sum())
     if n_pres:
@@ -124,6 +138,12 @@ def _avisar_limpieza_fisiologica(datos: pd.DataFrame, avisos: list[str]) -> None
             f"Se descartaron {n_pres} registro(s) de presión donde la sistólica era menor que la diastólica "
             "(quedan como no medidos)."
         )
+    pres_por_pac = sis_menor_dia.groupby(ids).sum().reindex(indice, fill_value=0).astype(int)
+
+    fuera_por_pac = pd.Series(0, index=indice, dtype=int)
+    limpio = datos[MEDICIONES].copy()
+    if n_pres:
+        limpio.loc[sis_menor_dia, ["systolic BP", "diastolic BP"]] = np.nan
 
     fuera_rango = []
     for col, (lo, hi) in LIMITES.items():
@@ -132,15 +152,27 @@ def _avisar_limpieza_fisiologica(datos: pd.DataFrame, avisos: list[str]) -> None
         serie = datos[col]
         if col in ("systolic BP", "diastolic BP") and n_pres:
             serie = serie.mask(sis_menor_dia)
-        n = int((serie.notna() & ((serie < lo) | (serie > hi))).sum())
+        fuera = serie.notna() & ((serie < lo) | (serie > hi))
+        n = int(fuera.sum())
         if n:
             fuera_rango.append(f"{col} ({n})")
+            fuera_por_pac = fuera_por_pac.add(
+                fuera.groupby(ids).sum().reindex(indice, fill_value=0).astype(int),
+                fill_value=0,
+            ).astype(int)
+            if col in limpio.columns:
+                limpio.loc[fuera, col] = np.nan
     if fuera_rango:
         avisos.append(
             "Se descartaron mediciones fuera de los rangos fisiológicos del entrenamiento (quedan como no medidas): "
             + ", ".join(fuera_rango)
             + "."
         )
+
+    medidas_validas = (
+        limpio.notna().groupby(ids).any().sum(axis=1).reindex(indice, fill_value=0).astype(int)
+    )
+    return pres_por_pac, fuera_por_pac, medidas_validas
 
 
 def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSeries:
@@ -226,7 +258,13 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
         return r
 
     fuera_horas = (datos["hours"] < 0) | (datos["hours"] > 48)
+    fuera_horas_por_pac = (
+        datos.loc[fuera_horas].groupby("icustay").size().astype(int)
+        if fuera_horas.any()
+        else pd.Series(dtype=int)
+    )
     if fuera_horas.any():
+        ids_antes = set(datos["icustay"].unique())
         r.avisos.append(
             f"Se descartaron {int(fuera_horas.sum())} fila(s) fuera del intervalo de 0 a 48 horas: el modelo solo "
             "evalúa las primeras 48 horas en UCI."
@@ -235,6 +273,12 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
         if datos.empty:
             r.errores.append("No quedan filas dentro de las primeras 48 horas (0 a 48).")
             return r
+        excluidos = sorted(ids_antes - set(datos["icustay"].unique()))
+        if excluidos:
+            muestra = ", ".join(excluidos[:5]) + (" …" if len(excluidos) > 5 else "")
+            r.avisos.append(
+                f"Se omitieron {len(excluidos)} paciente(s) sin registros dentro de las primeras 48 h: {muestra}."
+            )
 
     pacientes = datos.groupby("icustay")
     if pacientes.ngroups > MAX_PACIENTES:
@@ -254,15 +298,15 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
         return r
 
     # Truncar edades > 90 a 90 (anonimización de MIMIC-III) y avisar si hay menores de 15 años
-    edades_por_paciente = pacientes["age"].first()
-    n_mayores_90 = int((edades_por_paciente > EDAD_MAX_ENTRENAMIENTO).sum())
+    edades_originales = pacientes["age"].first()
+    n_mayores_90 = int((edades_originales > EDAD_MAX_ENTRENAMIENTO).sum())
     if n_mayores_90:
         datos.loc[datos["age"] > EDAD_MAX_ENTRENAMIENTO, "age"] = EDAD_MAX_ENTRENAMIENTO
         r.avisos.append(
             f"Se truncó la edad a 90 años en {n_mayores_90} paciente(s) con edad mayor a 90, igual que en los datos "
             "de entrenamiento (MIMIC-III)."
         )
-    n_menores_15 = int((edades_por_paciente < EDAD_MIN_ADULTO).sum())
+    n_menores_15 = int((edades_originales < EDAD_MIN_ADULTO).sum())
     if n_menores_15:
         r.avisos.append(
             f"{n_menores_15} paciente(s) tienen edad menor a 15 años; el modelo se entrenó con pacientes adultos de UCI."
@@ -273,9 +317,10 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
     for c in ("age", "gender", "weight"):
         datos[c] = pacientes[c].transform("first")
 
-    _avisar_limpieza_fisiologica(datos, r.avisos)
+    entrada_modelo = datos[["icustay", "hours", "age", "gender", "weight"] + MEDICIONES].drop_duplicates()
+    pres_por_pac, fuera_por_pac, medidas_por_pac = _analizar_limpieza_fisiologica(entrada_modelo, r.avisos)
 
-    variables = construir_variables(datos[["icustay", "hours", "age", "gender", "weight"] + MEDICIONES])
+    variables = construir_variables(entrada_modelo)
     pocas = variables["n_registros_log"] < np.log1p(MIN_PUNTOS)
     if pocas.any():
         r.avisos.append(
@@ -292,5 +337,37 @@ def procesar_series(df: pd.DataFrame, columnas_modelo: list[str]) -> ResultadoSe
         r.errores.extend(errores_contrato)
         return r
 
+    por_pac = entrada_modelo.groupby("icustay")
+    horas_stats = por_pac["hours"].agg(["size", "min", "max"]).reindex(variables.index)
+    edad_orig = edades_originales.reindex(variables.index).astype(float)
+    pres_s = pres_por_pac.reindex(variables.index, fill_value=0).astype(int)
+    fuera_s = fuera_por_pac.reindex(variables.index, fill_value=0).astype(int)
+    fuera_48_s = fuera_horas_por_pac.reindex(variables.index, fill_value=0).astype(int)
+    medidas_s = medidas_por_pac.reindex(variables.index, fill_value=0).astype(int)
+    n_reg = horas_stats["size"].astype(int)
+
+    metadatos = pd.DataFrame(
+        {
+            "n_registros": n_reg,
+            "hora_min": horas_stats["min"].astype(float),
+            "hora_max": horas_stats["max"].astype(float),
+            "n_filas_fuera_48h": fuera_48_s,
+            "edad_original": edad_orig,
+            "edad_truncada": edad_orig > EDAD_MAX_ENTRENAMIENTO,
+            "edad_menor_15": edad_orig < EDAD_MIN_ADULTO,
+            "n_presion_invertida": pres_s,
+            "n_fuera_rango": fuera_s,
+            "n_descartadas_fisiologicas": pres_s + fuera_s,
+            "variables_medidas": medidas_s,
+            "sin_complejidad": n_reg < MIN_PUNTOS,
+            "sin_glasgow": variables["falta_gcs"].eq(1),
+            "sin_ult12": horas_stats["max"] <= (48 - VENTANA_HORAS),
+            "sin_signos_vitales": variables["falta_signos_vitales"].eq(1),
+        },
+        index=variables.index,
+    )
+    metadatos.index.name = "icustay"
+
     r.variables = variables
+    r.metadatos = metadatos
     return r
