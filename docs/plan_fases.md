@@ -13,8 +13,8 @@
 | **Fase 1** | Refactor unificado de entrada (Formulario horario multipaciente + CSV original) | ✅ Completada | `cbb4fee` (`d4d30dd`) |
 | **Fase 2** | Resultados, detalle del paciente y umbrales | ✅ Completada | `7b6b96d` (`8aac072`) |
 | **Fase 3** | Explicabilidad por paciente (Combinada: SHAP + rangos clínicos UCI) | ✅ Completada | `b127f6a` |
-| **Fase 4** | Exportación clínica en CSV (lote e informe individual) | 🔄 Siguiente | — |
-| **Fase 5** | Rediseño visual, navegación multipágina y tono editorial sobrio | ⏳ Pendiente | — |
+| **Fase 4** | Exportación clínica en CSV (lote e informe individual) | ✅ Completada | Commit Fase 4 |
+| **Fase 5** | Rediseño visual, navegación multipágina y tono editorial sobrio | 🔄 Siguiente | — |
 | **Fase 6** | Validación integral, documentación final y despliegue | ⏳ Pendiente | — |
 
 ---
@@ -92,10 +92,10 @@
 ## Fase 4 — Exportación clínica en CSV
 **Objetivo:** consolidar y ampliar la descarga de resultados y trazabilidad exclusivamente en formato **`.csv`** (sin PDF), lista para abrir en Excel/LibreOffice o analizar externamente.
 
-### Alcance definido
-- [ ] **CSV de resultados del lote:** mantener el archivo limpio compatible (`icustay`, `Probabilidad`, `Nivel de riesgo`, `Alerta`) y añadir opción de **CSV detallado del lote** (incluyendo contexto por paciente: registros en 48 h, ventana horaria, observaciones de calidad y principales factores SHAP si se solicita).
-- [ ] **CSV individual del paciente (en *Detalle de un paciente*):** exportar en `.csv` el resumen del paciente seleccionado junto con sus aportes SHAP (por señal clínica y/o variables exactas) y sus valores frente a los rangos de referencia UCI.
-- [ ] **Compatibilidad real con Excel/herramientas de datos:** codificación UTF-8 con BOM (`utf-8-sig`) para conservar tildes y caracteres en español sin corrupción, nombres de archivo claros con `icustay` sanitizado y pruebas unitarias en casos completos, incompletos y sin Glasgow.
+### Cambios completados y validados
+- [x] `src/exportacion.py`: módulo puro con `csv_resumen_lote()` (4 columnas limpias compatibles), `csv_detallado_lote()` (registros en 48 h, ventana horaria, observaciones de calidad y variables clínicas clave), `csv_detalle_paciente()` (resumen, contexto, aportes SHAP agrupados/individuales y referencia UCI), `sanitizar_nombre_archivo()` y `serializar_csv_excel()` en UTF-8 con BOM (`utf-8-sig`).
+- [x] `src/ui/evaluar.py` y `src/ui/detalle.py`: botones de descarga CSV para resumen del lote (`resultados_riesgo.csv`), lote detallado (`resultados_detallados.csv`) e informe individual (`detalle_paciente_<icustay>.csv`).
+- [x] `tests/test_exportacion.py`: 4 pruebas nuevas validando sanitización de nombres, BOM UTF-8 con tildes/símbolos, esquemas de lote resumido y detallado, e informe individual completo, sin Glasgow y sin metadatos/explicación (**52/52 pruebas aprobadas**).
 
 **Criterio de validación:** generación y descarga `.csv` verificadas en casos completos y con datos faltantes, más pruebas automatizadas en verde → **commit de Fase 4**.
 

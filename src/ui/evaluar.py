@@ -3,11 +3,11 @@ import pandas as pd
 import streamlit as st
 
 from src.detalle import (
-    csv_exportar_resultados,
     formato_porcentaje,
     ordenar_y_filtrar_resultados,
     resumen_lote_resultados,
 )
+from src.exportacion import csv_detallado_lote, csv_resumen_lote, serializar_csv_excel
 from src.formulario import (
     ESPECIFICACION_TABLA,
     MIN_REGISTROS_FORMULARIO,
@@ -448,15 +448,27 @@ def _render_resultados() -> None:
             column_config=config_res,
         )
 
-    salida = csv_exportar_resultados(pred)
-    etiqueta_csv = (
-        "Descargar todos los resultados (CSV)" if len(tabla) < len(pred) else "Descargar resultados (CSV)"
+    salida_resumen = csv_resumen_lote(pred)
+    salida_detallada = csv_detallado_lote(pred, meta=meta, X=st.session_state.get("X"))
+    d1, d2 = st.columns(2)
+    etiqueta_resumen = (
+        "Descargar resumen completo (CSV)" if len(tabla) < len(pred) else "Descargar resumen (CSV)"
     )
-    st.download_button(
-        etiqueta_csv,
-        salida.to_csv(index=False).encode("utf-8"),
+    d1.download_button(
+        etiqueta_resumen,
+        serializar_csv_excel(salida_resumen),
         file_name="resultados_riesgo.csv",
         mime="text/csv",
+        use_container_width=True,
+        help="Archivo CSV limpio con 4 columnas: icustay, Probabilidad, Nivel de riesgo y Alerta.",
+    )
+    d2.download_button(
+        "Descargar lote detallado (CSV)",
+        serializar_csv_excel(salida_detallada),
+        file_name="resultados_detallados.csv",
+        mime="text/csv",
+        use_container_width=True,
+        help="Incluye registros en 48 h, ventana horaria, observaciones de calidad y variables clínicas clave.",
     )
     st.caption("Para inspeccionar un paciente específico, abra la pestaña «Detalle de un paciente».")
 

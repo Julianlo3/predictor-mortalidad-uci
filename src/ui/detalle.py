@@ -18,6 +18,7 @@ from src.explicabilidad import (
     crear_explicador,
     explicar_paciente,
 )
+from src.exportacion import csv_detalle_paciente, sanitizar_nombre_archivo, serializar_csv_excel
 from src.modelo import CORTES_RIESGO, NIVELES, UMBRAL_ALERTA
 from src.ui.comunes import COLORES
 
@@ -319,11 +320,11 @@ def _estilo_estado_detalle(estado: str) -> str:
     return ""
 
 
-def _render_seccion_explicabilidad(modelo, fila_x: pd.Series, prob_final: float) -> None:
+def _render_seccion_explicabilidad(modelo, fila_x: pd.Series, prob_final: float) -> ExplicacionPaciente | None:
     st.markdown("#### Por qué el modelo estimó este riesgo (explicabilidad individual)")
     if modelo is None:
         st.info("No se recibió el modelo para calcular la explicabilidad local.")
-        return
+        return None
 
     explicador = _obtener_explicador(modelo)
     exp = explicar_paciente(modelo, fila_x, explicador=explicador)
@@ -376,6 +377,7 @@ def _render_seccion_explicabilidad(modelo, fila_x: pd.Series, prob_final: float)
         "(`log-odds`) antes de la calibración sigmoide. Como la curva sigmoide calibrada es estrictamente creciente, "
         "la dirección de cada factor (aumenta o reduce el riesgo) se conserva exactamente en la probabilidad final."
     )
+    return exp
 
 
 def render_tab_detalle(modelo=None) -> None:
@@ -455,7 +457,7 @@ def render_tab_detalle(modelo=None) -> None:
             st.info(aviso.texto)
 
     st.divider()
-    _render_seccion_explicabilidad(modelo, fila_x, p)
+    exp = _render_seccion_explicabilidad(modelo, fila_x, p)
 
     st.divider()
     st.markdown("#### Contexto clínico frente a rangos fisiológicos UCI")
@@ -480,4 +482,22 @@ def render_tab_detalle(modelo=None) -> None:
     # Tabla estática: el texto se ajusta en varias líneas en pantallas angostas en lugar de cortarse
     st.table(
         detalle.style.hide(axis="index").map(_estilo_estado_detalle, subset=["Estado"])
+    )
+
+    id_actual = str(pred.index[pos])
+    df_csv_ind = csv_detalle_paciente(
+        id_paciente=id_actual,
+        fila_x=fila_x,
+        fila_pred=fila,
+        fila_meta=fila_meta,
+        explicacion=exp,
+        origen=str(st.session_state.get("origen", "")),
+    )
+    nombre_archivo = f"detalle_paciente_{sanitizar_nombre_archivo(id_actual)}.csv"
+    st.download_button(
+        "Descargar informe individual del paciente (CSV)",
+        serializar_csv_excel(df_csv_ind),
+        file_name=nombre_archivo,
+        mime="text/csv",
+        help="Descarga en formato CSV el resumen del paciente, contexto de registros, aportes SHAP y referencia UCI.",
     )
