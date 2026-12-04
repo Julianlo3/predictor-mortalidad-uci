@@ -103,9 +103,49 @@ def test_resumen_marca_rojo_si_falta_un_resultado(tmp_path):
     assert estado == "ROJO" and "app.json" in texto
 
 
+def test_resumen_avisa_si_fallo_una_instalacion(tmp_path, monkeypatch):
+    monkeypatch.setenv("INSTALACION_LIBRERIAS", "success")
+    monkeypatch.setenv("INSTALACION_NAVEGADOR", "failure")
+    bien = tmp_path / "controles.json"
+    bien.write_text(json.dumps({"estado": "VERDE", "controles": []}), encoding="utf-8")
+    estado, texto = resumen([bien])
+    assert estado == "ROJO" and "navegador" in texto
+
+
+def test_monitoreo_programado_no_deja_fallas_sin_aviso():
+    yaml = pytest.importorskip("yaml")
+    pasos = yaml.safe_load((vd.RAIZ / ".github" / "workflows" / "monitoreo-programado.yml").read_text(encoding="utf-8"))["jobs"]["revisar"]
+    assert pasos["runs-on"] == "ubuntu-24.04"
+    por_nombre = {p.get("name", ""): p for p in pasos["steps"]}
+    for nombre in ("Resumen", "Anotar en la bitácora", "Abrir o actualizar el incidente",
+                   "Marcar la ejecución como fallida si algo salió ROJO"):
+        assert por_nombre[nombre]["if"].startswith("always()"), nombre
+    for nombre in ("Instalar las librerías fijas", "Instalar el navegador para C8"):
+        assert por_nombre[nombre].get("continue-on-error") is True, nombre
+
+
 @pytest.mark.parametrize("nombre", ["control-cambios.yml", "monitoreo-programado.yml"])
 def test_los_workflows_son_yaml_valido(nombre):
     yaml = pytest.importorskip("yaml")
     flujo = yaml.safe_load((vd.RAIZ / ".github" / "workflows" / nombre).read_text(encoding="utf-8"))
-    assert flujo[True] if True in flujo else flujo["on"]  # PyYAML lee la clave «on» como True
+    disparadores = flujo[True] if True in flujo else flujo["on"]  # PyYAML lee la clave «on» como True
+    assert disparadores
     assert flujo["jobs"]
+
+
+def test_el_bloqueo_de_github_actions_coincide_con_requirements():
+    """requisitos-ci.txt debe tener las mismas versiones que requirements.txt, con huella para cada librería."""
+    import re
+
+    patron = re.compile(r"^([A-Za-z0-9_.-]+)==([0-9][0-9A-Za-z.+!-]*)", re.M)
+
+    def normalizar(nombre):
+        return nombre.lower().replace("_", "-")
+
+    fijadas = {normalizar(k): v for k, v in patron.findall((vd.RAIZ / "requirements.txt").read_text(encoding="utf-8"))}
+    bloqueo = (vd.RAIZ / "monitoreo" / "requisitos-ci.txt").read_text(encoding="utf-8")
+    en_bloqueo = {normalizar(k): v for k, v in patron.findall(bloqueo)}
+    distintas = {k: (v, en_bloqueo.get(k)) for k, v in fijadas.items() if en_bloqueo.get(k) != v}
+    assert not distintas, f"Regenerar monitoreo/requisitos-ci.txt (ver requisitos-ci.in): {distintas}"
+    assert len(fijadas) == 11
+    assert bloqueo.count("--hash=sha256:") >= len(en_bloqueo)

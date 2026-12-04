@@ -1,0 +1,7 @@
+# Librerías de GitHub Actions. Se convierte en requisitos-ci.txt, con versión y huella de cada librería,
+# incluidas las que traen las demás, para Python 3.12 en Linux. Después de cambiar requirements.txt:
+#   cd monitoreo
+#   uv pip compile requisitos-ci.in -o requisitos-ci.txt --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes --only-binary :all: --no-header --emit-index-url
+-r ../requirements.txt
+pytest==9.2.0
+playwright==1.52.0

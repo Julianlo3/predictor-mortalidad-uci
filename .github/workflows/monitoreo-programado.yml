@@ -2,6 +2,8 @@
 # Cada lunes a las 7:17 a. m. de Colombia (12:17 UTC) revisa el código de main (C1 a C7), si la aplicación
 # publicada responde (C0) y si muestra los resultados correctos a una persona (C8).
 # Deja la evidencia en el issue «Bitácora del monitoreo»; si algo sale ROJO, abre o actualiza un incidente.
+# Si falla una instalación, los controles que no dependen de ella se ejecutan igual y el resultado queda ROJO:
+# ninguna falla del propio monitoreo debe pasar sin aviso.
 name: Monitoreo programado
 
 on:
@@ -19,7 +21,9 @@ concurrency:
 
 jobs:
   revisar:
-    runs-on: ubuntu-latest
+    # Ubuntu fijo, igual que las librerías: ubuntu-latest cambia de versión sin aviso y Playwright
+    # solo sabe instalar las dependencias del navegador en las versiones de Ubuntu que conoce.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -28,31 +32,47 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: monitoreo/requisitos-ci.txt
 
-      - name: Instalar las librerías fijas y el navegador
+      # Versión y huella exactas de cada librería, incluidas las que traen las demás; solo paquetes ya compilados.
+      - name: Instalar las librerías fijas
+        id: librerias
+        continue-on-error: true
         run: |
-          pip install -r requirements.txt playwright==1.52.0
-          python -m playwright install --with-deps chromium
+          pip install --only-binary=:all: --require-hashes -r monitoreo/requisitos-ci.txt
+
+      - name: Instalar el navegador para C8
+        id: navegador
+        if: steps.librerias.outcome == 'success'
+        continue-on-error: true
+        run: python -m playwright install --with-deps chromium
 
       - name: Controles C0 a C7
         id: controles
+        if: steps.librerias.outcome == 'success'
         continue-on-error: true
         run: python monitoreo/verificar_despliegue.py --url --json controles.json
 
       - name: Prueba de la aplicación publicada (C8)
         id: app
+        if: steps.navegador.outcome == 'success'
         continue-on-error: true
         run: python monitoreo/probar_app_publicada.py --json app.json --captura pantalla.png
 
       - name: Resumen
         id: resumen
+        if: always()
+        env:
+          INSTALACION_LIBRERIAS: ${{ steps.librerias.outcome }}
+          INSTALACION_NAVEGADOR: ${{ steps.navegador.outcome }}
         run: |
           export FECHA="$(TZ=America/Bogota date '+%Y-%m-%d %H:%M')"
-          python monitoreo/resumen_markdown.py controles.json app.json > resumen.md
+          python3 monitoreo/resumen_markdown.py controles.json app.json > resumen.md
           cat resumen.md >> "$GITHUB_STEP_SUMMARY"
           echo "estado=$(head -1 estado.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Anotar en la bitácora
+        if: always() && steps.resumen.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -65,7 +85,7 @@ jobs:
           gh issue comment "$numero" --body-file resumen.md
 
       - name: Abrir o actualizar el incidente
-        if: steps.resumen.outputs.estado == 'ROJO'
+        if: always() && steps.resumen.outputs.estado == 'ROJO'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -88,7 +108,7 @@ jobs:
           fi
 
       - name: Avisar si un incidente abierto volvió a VERDE
-        if: steps.resumen.outputs.estado == 'VERDE'
+        if: always() && steps.resumen.outputs.estado == 'VERDE'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -111,5 +131,5 @@ jobs:
           retention-days: 90
 
       - name: Marcar la ejecución como fallida si algo salió ROJO
-        if: steps.resumen.outputs.estado == 'ROJO'
+        if: always() && steps.resumen.outputs.estado != 'VERDE'
         run: exit 1
