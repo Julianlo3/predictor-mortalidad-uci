@@ -103,6 +103,27 @@ def test_resumen_marca_rojo_si_falta_un_resultado(tmp_path):
     assert estado == "ROJO" and "app.json" in texto
 
 
+def test_resumen_avisa_si_fallo_una_instalacion(tmp_path, monkeypatch):
+    monkeypatch.setenv("INSTALACION_LIBRERIAS", "success")
+    monkeypatch.setenv("INSTALACION_NAVEGADOR", "failure")
+    bien = tmp_path / "controles.json"
+    bien.write_text(json.dumps({"estado": "VERDE", "controles": []}), encoding="utf-8")
+    estado, texto = resumen([bien])
+    assert estado == "ROJO" and "navegador" in texto
+
+
+def test_monitoreo_programado_no_deja_fallas_sin_aviso():
+    yaml = pytest.importorskip("yaml")
+    pasos = yaml.safe_load((vd.RAIZ / ".github" / "workflows" / "monitoreo-programado.yml").read_text(encoding="utf-8"))["jobs"]["revisar"]
+    assert pasos["runs-on"] == "ubuntu-24.04"
+    por_nombre = {p.get("name", ""): p for p in pasos["steps"]}
+    for nombre in ("Resumen", "Anotar en la bitácora", "Abrir o actualizar el incidente",
+                   "Marcar la ejecución como fallida si algo salió ROJO"):
+        assert por_nombre[nombre]["if"].startswith("always()"), nombre
+    for nombre in ("Instalar las librerías fijas", "Instalar el navegador para C8"):
+        assert por_nombre[nombre].get("continue-on-error") is True, nombre
+
+
 @pytest.mark.parametrize("nombre", ["control-cambios.yml", "monitoreo-programado.yml"])
 def test_los_workflows_son_yaml_valido(nombre):
     yaml = pytest.importorskip("yaml")

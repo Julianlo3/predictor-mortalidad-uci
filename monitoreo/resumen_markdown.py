@@ -9,8 +9,18 @@ import sys
 from pathlib import Path
 
 
+PASOS_INSTALACION = (
+    ("INSTALACION_LIBRERIAS", "Falló la instalación de las librerías: no se ejecutó ningún control."),
+    ("INSTALACION_NAVEGADOR", "Falló la instalación del navegador: no se ejecutó C8. C0 a C7 sí se ejecutaron."),
+)
+
+
 def resumen(archivos):
     lineas, rojo = [], False
+    for variable, texto in PASOS_INSTALACION:
+        if os.environ.get(variable) == "failure":
+            lineas.append(f"- **ROJO** — {texto} Ver el registro de la ejecución.")
+            rojo = True
     for ruta in archivos:
         p = Path(ruta)
         if not p.exists():
