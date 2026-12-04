@@ -1,0 +1,10 @@
+# Solo actualiza las acciones de GitHub de los workflows. Las librerías de Python no se actualizan solas:
+# el modelo depende de las versiones exactas de requirements.txt (plan de monitoreo, sección 8).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci"

@@ -1,0 +1,37 @@
+{
+  "descripcion": "Valores de la versión de referencia. Solo cambian a propósito, cuando el equipo aprueba un modelo, unos umbrales o unas librerías nuevas (plan de monitoreo, sección 8).",
+  "version_repositorio": "30d7851",
+  "url_salud": "https://predictor-mortalidad-uci.streamlit.app/~/+/_stcore/health",
+  "modelo_sha256": "1dde8050a19070a9a2597cdd969e901d257d7f579a80fb0389b7cb8d7457b4ce",
+  "librerias": {
+    "scikit-learn": "1.6.1",
+    "numpy": "2.4.6",
+    "pandas": "2.3.3",
+    "joblib": "1.6.0",
+    "scipy": "1.15.3",
+    "antropy": "0.2.3"
+  },
+  "umbral_alerta": 0.142,
+  "cortes_riesgo": [0.10, 0.30],
+  "n_variables": 158,
+  "variables_sha256_16": "9dfb00957d2e1249",
+  "ejemplos": {
+    "por_nivel": {"Bajo": 5, "Medio": 3, "Alto": 4},
+    "con_alerta": 4,
+    "tolerancia": 0.0005,
+    "probabilidades": {
+      "SINT-01": 0.017224,
+      "SINT-02": 0.135237,
+      "SINT-03": 0.612467,
+      "SINT-04": 0.015916,
+      "SINT-05": 0.119978,
+      "SINT-06": 0.755648,
+      "SINT-07": 0.018303,
+      "SINT-08": 0.097972,
+      "SINT-09": 0.738898,
+      "SINT-10": 0.017346,
+      "SINT-11": 0.127456,
+      "SINT-12": 0.743594
+    }
+  }
+}
