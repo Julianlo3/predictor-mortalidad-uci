@@ -128,5 +128,24 @@ def test_monitoreo_programado_no_deja_fallas_sin_aviso():
 def test_los_workflows_son_yaml_valido(nombre):
     yaml = pytest.importorskip("yaml")
     flujo = yaml.safe_load((vd.RAIZ / ".github" / "workflows" / nombre).read_text(encoding="utf-8"))
-    assert flujo[True] if True in flujo else flujo["on"]  # PyYAML lee la clave «on» como True
+    disparadores = flujo[True] if True in flujo else flujo["on"]  # PyYAML lee la clave «on» como True
+    assert disparadores
     assert flujo["jobs"]
+
+
+def test_el_bloqueo_de_github_actions_coincide_con_requirements():
+    """requisitos-ci.txt debe tener las mismas versiones que requirements.txt, con huella para cada librería."""
+    import re
+
+    patron = re.compile(r"^([A-Za-z0-9_.-]+)==([0-9][0-9A-Za-z.+!-]*)", re.M)
+
+    def normalizar(nombre):
+        return nombre.lower().replace("_", "-")
+
+    fijadas = {normalizar(k): v for k, v in patron.findall((vd.RAIZ / "requirements.txt").read_text(encoding="utf-8"))}
+    bloqueo = (vd.RAIZ / "monitoreo" / "requisitos-ci.txt").read_text(encoding="utf-8")
+    en_bloqueo = {normalizar(k): v for k, v in patron.findall(bloqueo)}
+    distintas = {k: (v, en_bloqueo.get(k)) for k, v in fijadas.items() if en_bloqueo.get(k) != v}
+    assert not distintas, f"Regenerar monitoreo/requisitos-ci.txt (ver requisitos-ci.in): {distintas}"
+    assert len(fijadas) == 11
+    assert bloqueo.count("--hash=sha256:") >= len(en_bloqueo)

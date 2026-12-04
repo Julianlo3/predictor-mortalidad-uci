@@ -29,9 +29,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: monitoreo/requisitos-ci.txt
 
+      # Versión y huella exactas de cada librería, incluidas las que traen las demás; solo paquetes ya compilados.
       - name: Instalar las librerías fijas
-        run: pip install -r requirements.txt pytest==9.2.0
+        run: |
+          pip install --only-binary=:all: --require-hashes -r monitoreo/requisitos-ci.txt
 
       - name: Pruebas automáticas
         run: python -m pytest -q

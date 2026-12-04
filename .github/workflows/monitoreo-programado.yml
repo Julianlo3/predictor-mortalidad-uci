@@ -32,11 +32,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: monitoreo/requisitos-ci.txt
 
+      # Versión y huella exactas de cada librería, incluidas las que traen las demás; solo paquetes ya compilados.
       - name: Instalar las librerías fijas
         id: librerias
         continue-on-error: true
-        run: pip install -r requirements.txt playwright==1.52.0
+        run: |
+          pip install --only-binary=:all: --require-hashes -r monitoreo/requisitos-ci.txt
 
       - name: Instalar el navegador para C8
         id: navegador
