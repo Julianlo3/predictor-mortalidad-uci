@@ -1,0 +1,49 @@
+# Control de cambios (plan de monitoreo, sección 3.2).
+# En cada pull request hacia main, y en cada cambio que llega a main, instala las librerías fijas,
+# ejecuta las pruebas y los controles C1 a C7. Para que bloquee la unión hay que exigir el control
+# "pruebas-y-controles" en la protección de main (Settings → Branches).
+name: Control de cambios
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-cambios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas-y-controles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar las librerías fijas
+        run: pip install -r requirements.txt pytest==9.2.0
+
+      - name: Pruebas automáticas
+        run: python -m pytest -q
+
+      - name: Controles C1 a C7
+        run: python monitoreo/verificar_despliegue.py --json controles.json
+
+      - name: Guardar el resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controles-${{ github.run_id }}
+          path: controles.json
+          if-no-files-found: ignore
+          retention-days: 90

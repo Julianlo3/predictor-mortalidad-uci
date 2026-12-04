@@ -1,0 +1,115 @@
+# Monitoreo programado (plan de monitoreo, sección 3.3).
+# Cada lunes a las 7:17 a. m. de Colombia (12:17 UTC) revisa el código de main (C1 a C7), si la aplicación
+# publicada responde (C0) y si muestra los resultados correctos a una persona (C8).
+# Deja la evidencia en el issue «Bitácora del monitoreo»; si algo sale ROJO, abre o actualiza un incidente.
+name: Monitoreo programado
+
+on:
+  schedule:
+    - cron: "17 12 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitoreo-programado
+  cancel-in-progress: false
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar las librerías fijas y el navegador
+        run: |
+          pip install -r requirements.txt playwright==1.52.0
+          python -m playwright install --with-deps chromium
+
+      - name: Controles C0 a C7
+        id: controles
+        continue-on-error: true
+        run: python monitoreo/verificar_despliegue.py --url --json controles.json
+
+      - name: Prueba de la aplicación publicada (C8)
+        id: app
+        continue-on-error: true
+        run: python monitoreo/probar_app_publicada.py --json app.json --captura pantalla.png
+
+      - name: Resumen
+        id: resumen
+        run: |
+          export FECHA="$(TZ=America/Bogota date '+%Y-%m-%d %H:%M')"
+          python monitoreo/resumen_markdown.py controles.json app.json > resumen.md
+          cat resumen.md >> "$GITHUB_STEP_SUMMARY"
+          echo "estado=$(head -1 estado.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Anotar en la bitácora
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create bitacora --color 0E8A16 --description "Evidencia del monitoreo" --force
+          numero=$(gh issue list --state open --label bitacora --limit 1 --json number --jq '.[0].number')
+          if [ -z "$numero" ]; then
+            numero=$(gh issue create --title "Bitácora del monitoreo" --label bitacora \
+              --body "Cada revisión programada deja aquí su resultado. No cerrar este issue." | grep -o '[0-9]*$')
+          fi
+          gh issue comment "$numero" --body-file resumen.md
+
+      - name: Abrir o actualizar el incidente
+        if: steps.resumen.outputs.estado == 'ROJO'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create incidente --color B60205 --description "Algo salió ROJO" --force
+          titulo="ROJO: falló el monitoreo programado"
+          numero=$(gh issue list --state open --label incidente --search "\"$titulo\" in:title" --limit 1 --json number --jq '.[0].number')
+          if [ -n "$numero" ]; then
+            gh issue comment "$numero" --body-file resumen.md
+          else
+            {
+              cat resumen.md
+              echo
+              echo "**Completar al atenderlo (plan de monitoreo, Tabla 8):**"
+              echo "- Contención (qué se hizo de inmediato):"
+              echo "- Causa (datos, código, librerías, modelo o plataforma):"
+              echo "- Corrección (pull request y prueba nueva):"
+              echo "- Cierre (ejecución en VERDE después de corregir):"
+            } > incidente.md
+            gh issue create --title "$titulo" --label incidente --body-file incidente.md
+          fi
+
+      - name: Avisar si un incidente abierto volvió a VERDE
+        if: steps.resumen.outputs.estado == 'VERDE'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          numero=$(gh issue list --state open --label incidente --search "\"ROJO: falló el monitoreo programado\" in:title" --limit 1 --json number --jq '.[0].number')
+          if [ -n "$numero" ]; then
+            gh issue comment "$numero" --body "La revisión programada volvió a VERDE. Completar la causa y la corrección antes de cerrar."
+          fi
+
+      - name: Guardar la evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitoreo-${{ github.run_id }}
+          path: |
+            controles.json
+            app.json
+            pantalla.png
+            resumen.md
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Marcar la ejecución como fallida si algo salió ROJO
+        if: steps.resumen.outputs.estado == 'ROJO'
+        run: exit 1

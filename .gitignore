@@ -23,3 +23,6 @@ Thumbs.db
 
 # Notas locales de planificación (no subir a GitHub)
 preguntas_fase2.md
+
+# Referencia de datos del monitoreo: sale de MIMIC-III y no debe publicarse
+monitoreo/referencia_datos.json
